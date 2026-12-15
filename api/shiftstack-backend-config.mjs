@@ -5,6 +5,15 @@ export default function handler(req, res) {
   const url = String(process.env.SHIFTSTACK_SUPABASE_URL || '').replace(/\/+$/, '');
   const publishableKey = String(process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY || '');
 
+  // This is a deliberate release gate. Publishing code or adding backend keys
+  // must never automatically activate public listings and applications.
+  if (process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED !== 'true') {
+    return res.status(503).json({
+      ready: false,
+      error: 'ShiftStack shared marketplace is in preview mode.'
+    });
+  }
+
   if (!url || !publishableKey) {
     return res.status(503).json({
       ready: false,
