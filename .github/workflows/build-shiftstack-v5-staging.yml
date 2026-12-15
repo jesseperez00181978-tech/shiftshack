@@ -1,9 +1,9 @@
-name: Build ShiftStack v5 staging AAB (unsigned)
+name: Build ShiftStack v6 marketplace preview AAB (unsigned)
 
 on:
   push:
     branches:
-      - release/shiftstack-android-v5-staging
+      - release/shiftstack-android-v6-marketplace-preview
     paths:
       - 'android/**'
       - '.github/workflows/build-shiftstack-v5-staging.yml'
@@ -42,17 +42,17 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
-          grep -Fq 'versionCode 5' app/build.gradle
-          grep -Fq 'versionName "1.0.5"' app/build.gradle
+          grep -Fq 'versionCode 6' app/build.gradle
+          grep -Fq 'versionName "1.0.6"' app/build.gradle
           grep -Fq 'targetSdkVersion 36' app/build.gradle
           python3 - <<'PY'
           import json
           m=json.load(open('twa-manifest.json'))
           assert m['packageId']=='com.jesseperez.shiftstack'
-          assert m['appVersionCode']==5
-          assert m['appVersionName']=='1.0.5'
-          assert m['host']=='shiftshack.vercel.app'
-          print('v5 wrapper identity matches the existing Play app')
+          assert m['appVersionCode']==6
+          assert m['appVersionName']=='1.0.6'
+          assert m['host']=='shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app'
+          print('v6 wrapper identity matches the existing Play app')
           PY
 
       - name: Build release AAB WITHOUT signing or publishing
@@ -64,7 +64,7 @@ jobs:
       - name: Upload unsigned staging bundle for local signing
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: shiftstack-v5-UNSIGNED-staging
+          name: shiftstack-v6-UNSIGNED-marketplace-preview
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 5

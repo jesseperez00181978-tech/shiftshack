@@ -22,10 +22,10 @@ plugins {
 
 def twaManifest = [
     applicationId: 'com.jesseperez.shiftstack',
-    hostName: 'shiftshack.vercel.app', // The domain being opened in the TWA.
+    hostName: 'shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app', // The domain being opened in the TWA.
     launchUrl: '/', // The start path for the TWA. Must be relative to the domain.
-    name: 'ShiftStack', // The application name.
-    launcherName: 'ShiftStack', // The name shown on the Android Launcher.
+    name: 'ShiftStack Work Test', // The application name.
+    launcherName: 'ShiftStack Work Test', // The name shown on the Android Launcher.
     themeColor: '#00F2FE', // The color used for the status bar.
     themeColorDark: '#000000', // The color used for the dark status bar.
     navigationColor: '#000000', // The color used for the navigation bar.
@@ -57,8 +57,8 @@ android {
         applicationId "com.jesseperez.shiftstack"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 5
-        versionName "1.0.5"
+        versionCode 6
+        versionName "1.0.6"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
@@ -76,12 +76,12 @@ android {
             // The URL the Web Manifest for the Progressive Web App that the TWA points to. This
             // is used by Chrome OS and Meta Quest to open the Web version of the PWA instead of
             // the TWA, as it will probably give a better user experience for non-mobile devices.
-            resValue "string", "webManifestUrl", 'https://shiftshack.vercel.app/manifest.json'
+            resValue "string", "webManifestUrl", 'https://shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app/manifest.json'
         
 
         
             // This is used by Meta Quest.
-            resValue "string", "fullScopeUrl", 'https://shiftshack.vercel.app/'
+            resValue "string", "fullScopeUrl", 'https://shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app/'
         
 
         
@@ -155,8 +155,8 @@ android {
             // Install diagnostic builds alongside the existing Play-signed ShiftStack.
             // Production package ID and release signing are unchanged.
             applicationIdSuffix ".diagnostic"
-            resValue "string", "appName", "ShiftStack Test"
-            resValue "string", "launcherName", "ShiftStack Test"
+            resValue "string", "appName", "ShiftStack Work Test"
+            resValue "string", "launcherName", "ShiftStack Work Test"
             resValue "string", "providerAuthority", "com.jesseperez.shiftstack.diagnostic.fileprovider"
         }
         release {

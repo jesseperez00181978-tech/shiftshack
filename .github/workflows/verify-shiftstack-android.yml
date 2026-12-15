@@ -3,7 +3,7 @@ name: Verify ShiftStack Android wrapper
 on:
   push:
     branches:
-      - release/shiftstack-android-v5-staging
+      - release/shiftstack-android-v6-marketplace-preview
     paths:
       - 'android/**'
       - '.github/workflows/verify-shiftstack-android.yml'
@@ -43,8 +43,8 @@ jobs:
           set -euo pipefail
           test -f gradle/wrapper/gradle-wrapper.jar
           test -f gradle/wrapper/gradle-wrapper.properties
-          grep -Fq "'shiftshack.vercel.app'" app/build.gradle
-          grep -Fq 'versionCode 5' app/build.gradle
+          grep -Fq "'shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app'" app/build.gradle
+          grep -Fq 'versionCode 6' app/build.gradle
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
 
       - name: Compile release sources without signing or publishing
@@ -58,7 +58,7 @@ jobs:
       - name: Upload debug-only APK for device launch diagnosis
         uses: actions/upload-artifact@v4
         with:
-          name: shiftstack-v4-debug-DIAGNOSTIC-NOT-FOR-PLAY
+          name: shiftstack-v6-debug-MARKETPLACE-DIAGNOSTIC-NOT-FOR-PLAY
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

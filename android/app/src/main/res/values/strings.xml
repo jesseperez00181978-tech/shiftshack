@@ -34,7 +34,7 @@
         \"relation\": [\"delegate_permission/common.handle_all_urls\"],
         \"target\": {
             \"namespace\": \"web\",
-            \"site\": \"https://shiftshack.vercel.app\"
+            \"site\": \"https://shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app\"
         }
     }]
     

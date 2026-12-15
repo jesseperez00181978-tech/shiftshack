@@ -4,11 +4,11 @@ Bubblewrap-generated Android wrapper for the existing ShiftStack web app.
 
 ## App configuration
 
-- Launch origin: `https://shiftshack.vercel.app`
+- Launch origin: `https://shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app`
 - Launch path: `/`
 - Android application ID: `com.jesseperez.shiftstack`
-- Version code: `5`
-- Version name: `1.0.5`
+- Version code: `6`
+- Version name: `1.0.6`
 - Bubblewrap CLI: `1.27.0`
 
 The web app itself is not copied or modified here. The TWA loads the deployed site, so its current web features and browser-managed data remain owned by that site. Browser storage is scoped by origin; data saved under the previous GitHub Pages origin will not automatically appear under the Vercel origin. Use ShiftStack's existing export/import flow if data must be moved between origins.
@@ -42,10 +42,11 @@ The workflow writes the keystore to the runner's temporary directory, never to t
 
 A TWA needs a matching Digital Asset Links statement at:
 
-`https://shiftshack.vercel.app/.well-known/assetlinks.json`
+`https://shiftshack-bkdd1dbna-jesseperez00181978-1847s-projects.vercel.app/.well-known/assetlinks.json`
 
-That live endpoint must include package `com.jesseperez.shiftstack` and the SHA-256 fingerprint of the existing upload certificate. This project does not alter or deploy the web site. Verify that association before distributing a build; otherwise Android may open the site in a browser-style Custom Tab.
+That live endpoint must include package `com.jesseperez.shiftstack` and the SHA-256 fingerprint of the actual Play app signing certificate (or diagnostic signing certificate for diagnostic builds). This project does not alter or deploy the web site. Verify that association before distributing a build; otherwise Android may open the site in a browser-style Custom Tab.
 
-## Version 5 release safety
 
-This staging wrapper preserves the Play Store package `com.jesseperez.shiftstack`, Android SDK 36 and the existing **upload-signing certificate**. It launches the production origin `https://shiftshack.vercel.app`. The new Work/Stripe private beta is **not deployed to production** and therefore is **not automatically bundled into this AAB**. Its public backend/payment features remain disabled until separate audits, billing acknowledgement and release readiness. Upload version 5 to an internal testing track only after confirming its signing certificate and that the Play Console's highest uploaded versionCode is less than 5. Do not activate public production as part of this staging build.
+## Version 6 private marketplace preview
+
+Targets the pinned Vercel preview deployment for marketplace commit aa149a4d9dfa61d68150f42a266dff0a1b270ae6. No production merge or live payment activation. Vercel authentication is intentionally retained: verify access on-device and expect Custom Tabs fallback until public Digital Asset Links verification is possible. Do not distribute through Play until access, app links, billing isolation, and the existing Play upload certificate are verified. New origin has separate local storage; use synthetic data only for payment tests. The staging workflows produce an unsigned AAB and separately installable diagnostic APK, not a Play-ready signed bundle.
