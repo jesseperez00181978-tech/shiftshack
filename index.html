@@ -1632,6 +1632,33 @@ let marketplaceResponses = readMarketplacePreviewList(MARKETPLACE_RESPONSES_KEY)
 let liveMarketplacePosts = [];
 let liveBackendConfigured = false;
 
+function setAppScreen(screen, shouldScroll = true) {
+  if (!["jobs", "work", "resumes", "premium"].includes(screen)) return;
+  document.body.dataset.activeScreen = screen;
+  document.querySelectorAll(".app-nav [data-tab]").forEach(button => {
+    const active = button.dataset.tab === screen;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  if (screen === "work") {
+    document.getElementById("workMarketplace")?.classList.add("open");
+    renderMarketplace();
+    renderMyWork();
+  }
+  if (screen === "resumes") {
+    document.getElementById("resumePanel")?.classList.add("open");
+    renderResumes();
+    populateTailorSelectors();
+  }
+  if (screen === "premium") refreshPremiumEntitlement();
+  if (shouldScroll) window.scrollTo(0, 0);
+}
+window.addEventListener("load", () => {
+  const screen = new URLSearchParams(window.location.search).get("screen");
+  if (["jobs", "work", "resumes", "premium"].includes(screen)) setAppScreen(screen, false);
+});
+
 function toggleShiftStackAccount() {
   const panel = document.getElementById("shiftStackAccountPanel");
   panel.classList.toggle("open");
@@ -1912,15 +1939,7 @@ function escapeMarketplace(value) {
     .replaceAll("'", "&#039;");
 }
 
-function toggleWorkMarketplace() {
-  const panel = document.getElementById("workMarketplace");
-  panel.classList.toggle("open");
-  if (panel.classList.contains("open")) {
-    renderMarketplace();
-    renderMyWork();
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-}
+function toggleWorkMarketplace() { setAppScreen("work"); }
 
 function showWorkView(view) {
   ["browse", "post", "my", "profile"].forEach(name => {
@@ -2921,11 +2940,14 @@ function setPremiumUi(active) {
 
   const button = document.querySelector(".premium-btn");
   if (button) {
-    button.textContent = active
-      ? "\u2B50 ShiftStack Premium - Active"
-      : "\u2B50 ShiftStack Premium";
+    button.textContent = active ? "\u2605 Premium \u2713" : "\u2605 Premium";
+    button.title = active ? "Premium is active" : "See Premium options";
   }
 
+  const status = document.getElementById("premiumStatusText");
+  if (status) status.textContent = active
+    ? "Your Premium subscription is active. Career tools are ready below."
+    : "Advanced career tools require an active Google Play subscription.";
   const panel = document.querySelector(".premium-workflow-panel");
   if (panel) {
     panel.dataset.premiumActive = active ? "true" : "false";
@@ -3072,15 +3094,7 @@ function loadResumes() {
   populateTailorSelectors();
 }
 
-function toggleResumePanel() {
-  const panel = document.getElementById("resumePanel");
-  panel.classList.toggle("open");
-  if (panel.classList.contains("open")) {
-    renderResumes();
-    populateTailorSelectors();
-    setTimeout(() => panel.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  }
-}
+function toggleResumePanel() { setAppScreen("resumes"); }
 
 function clearResumeForm() {
   [
