@@ -71,6 +71,10 @@ const signedIn = ShiftStackBackend.currentUser();
 byId('account-status').textContent = signedIn?.email
   ? 'Signed in as ' + signedIn.email + '. This must be the job owner.'
   : 'Not signed in on this preview. Open Work > Account, sign in as the job owner, then reopen this invoice.';
+if (signedIn?.email) {
+  byId('email').value = signedIn.email;
+  byId('email').readOnly = true;
+}
 let invoiceUrl='';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 function cents(id){
