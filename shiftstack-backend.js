@@ -244,6 +244,7 @@
     init: loadConfig,
     isConfigured: () => !!config,
     session: readSession,
+    accessToken: async () => (await refreshSessionIfNeeded())?.access_token || null,
     currentUser: () => readSession()?.user || null,
     signup,
     signin,
