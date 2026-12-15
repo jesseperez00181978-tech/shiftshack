@@ -122,17 +122,45 @@ async function reserve(payload) {
   return reply({ reserved: true, quoteId, postId: job.id });
 }
 
+async function lookupAssignedJob(payload) {
+  const { postId, ownerId } = payload || {};
+  if (!validUUID(postId) || !validUUID(ownerId)) return failure(400, "Invalid job identifier");
+  const posts = await privileged("/rest/v1/work_posts?id=eq." +
+    encodeURIComponent(postId) + "&owner_id=eq." + encodeURIComponent(ownerId) + "&select=id,status&limit=1");
+  if (!Array.isArray(posts) || posts.length !== 1) {
+    return failure(403, "Only the original job owner can access this invoice");
+  }
+  const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?post_id=eq." +
+    encodeURIComponent(postId) +
+    "&select=quote_id,post_id,stripe_invoice_id,stripe_payment_intent_id,stripe_customer_id,status,amount_cents,platform_fee_cents,contractor_account_id,customer_email_hash");
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) return failure(404, "No invoice reservation for this job");
+  return reply({
+    quoteId: row.quote_id, postId: row.post_id,
+    stripeInvoiceId: row.stripe_invoice_id, stripePaymentIntentId: row.stripe_payment_intent_id,
+    stripeCustomerId: row.stripe_customer_id, status: row.status,
+    amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
+    contractorAccountId: row.contractor_account_id, customerEmailHash: row.customer_email_hash
+  });
+}
+
 async function finalize(payload) {
-  const { quoteId, invoiceId, customerId, status, totalCents } = payload || {};
+  const { quoteId, invoiceId, customerId, paymentIntentId, contractorAccountId,
+    platformFeeCents, status, totalCents } = payload || {};
   if (!safeQuote(quoteId) || !/^in_[A-Za-z0-9]+$/.test(invoiceId || "")
       || !/^cus_[A-Za-z0-9]+$/.test(customerId || "")
+      || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "")
+      || !account(contractorAccountId) || !cents(platformFeeCents)
       || status !== "open" || !cents(totalCents)) {
-    return failure(400, "Invalid finalized invoice information");
+    return failure(400, "Invalid verified invoice or PaymentIntent information");
   }
   const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
-    encodeURIComponent(quoteId) + "&status=eq.creating&select=amount_cents");
-  if (!Array.isArray(rows) || rows.length !== 1 || rows[0].amount_cents !== totalCents) {
-    return failure(409, "Invoice total or reserved quote does not match");
+    encodeURIComponent(quoteId) + "&status=eq.creating&select=amount_cents,platform_fee_cents,contractor_account_id");
+  if (!Array.isArray(rows) || rows.length !== 1
+      || rows[0].amount_cents !== totalCents
+      || rows[0].platform_fee_cents !== platformFeeCents
+      || rows[0].contractor_account_id !== contractorAccountId) {
+    return failure(409, "Verified PaymentIntent routing or invoice amount does not match the reserved quote");
   }
   const saved = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
     encodeURIComponent(quoteId) + "&status=eq.creating", {
@@ -141,6 +169,8 @@ async function finalize(payload) {
       body: JSON.stringify({
         stripe_invoice_id: invoiceId,
         stripe_customer_id: customerId,
+        stripe_payment_intent_id: paymentIntentId,
+        routing_verified_at: new Date().toISOString(),
         status: "open",
         updated_at: new Date().toISOString()
       })
@@ -203,8 +233,12 @@ async function webhook(req, conf) {
   const destination = typeof inv.transfer_data?.destination === "string"
     ? inv.transfer_data.destination : inv.transfer_data?.destination?.id;
   const eventTime = event.created;
+  // Modern Stripe invoice objects omit the Connect fee and transfer destination.
+  // Those were independently verified on the linked PaymentIntent and persisted
+  // before the webhook can update the ledger.
   if (!Number.isSafeInteger(eventTime) || !cents(inv.total) || !cents(inv.amount_paid || 0)
-      || !cents(inv.application_fee_amount) || !account(destination)) {
+      || (inv.application_fee_amount != null && !cents(inv.application_fee_amount))
+      || (destination != null && !account(destination))) {
     return failure(400, "Invalid invoice monetary fields");
   }
   try {
@@ -214,8 +248,8 @@ async function webhook(req, conf) {
         p_invoice_id: inv.id, p_event_type: event.type,
         p_invoice_status: inv.status || "", p_total_cents: inv.total,
         p_amount_paid_cents: inv.amount_paid || 0,
-        p_fee_cents: inv.application_fee_amount, p_event_created: eventTime,
-        p_destination_account: destination, p_currency: inv.currency,
+        p_fee_cents: inv.application_fee_amount ?? null, p_event_created: eventTime,
+        p_destination_account: destination ?? null, p_currency: inv.currency,
         p_paid_out_of_band: inv.paid_out_of_band === true
       })
     });
@@ -236,10 +270,11 @@ Deno.serve(async req => {
     const conf = await runtime();
     if (!conf) return failure(503, "Sandbox ledger is not configured");
     if (route === "webhook") return webhook(req, conf);
-    if (!["reserve", "finalize", "status"].includes(route)) return failure(404, "Route not found");
+    if (!["reserve", "lookup", "finalize", "status"].includes(route)) return failure(404, "Route not found");
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
     if (route === "reserve") return reserve(payload);
+    if (route === "lookup") return lookupAssignedJob(payload);
     if (route === "finalize") return finalize(payload);
     return statusQuote(payload);
   } catch {
