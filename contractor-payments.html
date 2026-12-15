@@ -30,6 +30,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands.</p>
 <p class="muted">Secure private beta: this form checks your existing ShiftStack sign-in. Only the account that posted the accepted job can issue its test invoice.</p>
 <div id="account-status" class="status" role="status" aria-live="polite"></div>
+<div id="stripe-setup-status" class="status" role="status" aria-live="polite">Checking Stripe sandbox connection...</div>
 <form id="form">
 <label for="postId">Accepted ShiftStack job ID</label>
 <input id="postId" required readonly title="Open this page from My Work on an assigned job" placeholder="Open from My Work after accepting a contractor">
@@ -76,6 +77,29 @@ if (signedIn?.email) {
   byId('email').readOnly = true;
 }
 let invoiceUrl='';
+const stripeStatus = byId('stripe-setup-status');
+const submitInvoice = byId('submit');
+submitInvoice.disabled = true;
+async function verifyStripeSandbox() {
+  try {
+    const response = await fetch('/api/stripe-sandbox-check', { cache: 'no-store' });
+    const data = await response.json();
+    if (response.ok && data.status === 'correct_stripe_sandbox_account') {
+      stripeStatus.className = 'status good';
+      stripeStatus.textContent = 'Stripe test account verified. This is a sandbox-only invoice.';
+      submitInvoice.disabled = false;
+    } else {
+      stripeStatus.className = 'status bad';
+      stripeStatus.textContent = data.status === 'wrong_stripe_sandbox_account'
+        ? 'Stripe account mismatch. The Vercel Preview STRIPE_SECRET_KEY belongs to a different account. Replace it with the Shiftstack sandbox test key, redeploy, and reopen the form.'
+        : 'Stripe test account could not be verified (' + String(data.status || 'unknown') + '). Correct Vercel Preview configuration and redeploy before invoicing.';
+    }
+  } catch {
+    stripeStatus.className = 'status bad';
+    stripeStatus.textContent = 'Cannot check Stripe sandbox right now. Do not create an invoice until verified.';
+  }
+}
+verifyStripeSandbox();
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 function cents(id){
  const raw=byId(id).value.trim();
