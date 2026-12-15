@@ -1,0 +1,25 @@
+name: ShiftStack marketplace release checks
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'shiftstack-backend.js'
+      - 'api/shiftstack-backend-config.mjs'
+      - 'tests/marketplace-release.test.mjs'
+      - '.github/workflows/marketplace-release.yml'
+  push:
+    branches:
+      - feature/work-marketplace-release-candidate-20261215
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364b6f6a # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: node --check shiftstack-backend.js
+      - run: node --check api/shiftstack-backend-config.mjs
+      - run: node --test tests/marketplace-release.test.mjs
