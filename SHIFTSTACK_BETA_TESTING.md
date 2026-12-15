@@ -30,5 +30,5 @@ Updated 2026-12-15. This branch is not the Google Play production release.
 
 ## Troubleshooting
 - If Account says backend unavailable, read the preview `/api/shiftstack-backend-config` endpoint, which should return `ready:true` only in this branch. Do not put any secret API key in the browser.
-- A failed signup may require the Supabase email confirmation configuration, Auth redirect allowlist, or enabling leaked-password protection.
+- A failed signup may require correct Supabase email confirmation or Auth redirect settings. Leaked-password protection is a paid-plan feature; enforce a strong minimum password length and anti-bot controls where available.
 - The preview-only `/api/marketplace-health` is read-only. Anonymous table probe HTTP 401 is expected after privilege hardening, whereas Auth health HTTP 200 means Auth responds.
