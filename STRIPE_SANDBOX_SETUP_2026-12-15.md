@@ -29,6 +29,17 @@ Stripe returns the signing secret only on creation or through the authenticated 
 - Redeliver a signed event and verify a duplicate receipt is not created, then test payment_failed, void, refunds/disputes, transfer/application fee accounting, and failure/recovery behavior.
 - Only after reconciliation, payout liability, onboarding, customer consent, and refunds/disputes are audited should live payments be considered.
 
+## 2026-12-15, 1:51 PM Mountain: diagnosed invoice failure
+
+The first $95 ShiftStack invoice attempt returned generic HTTP 502. Read-only checks showed:
+- Supabase Auth validated the job owner successfully.
+- No invoice ledger reservation exists, and Stripe sandbox has **zero invoices**.
+- A preview-only read-only Stripe account check returned `wrong_stripe_sandbox_account`. The Vercel Preview `STRIPE_SECRET_KEY` points to a different Stripe TEST platform than the intended `Shiftstack sandbox` (platform `acct_1UVdbiIdIRk55qfJ`).
+- No money was charged or test invoice created.
+- The invoice page now disables submission unless the Stripe platform credential matches, and shows a specific Vercel configuration message.
+
+Action: in Stripe, select `Shiftstack sandbox` and locate its test API secret. In Vercel `shiftshack` project > Settings > Environment Variables, update **Preview** variable `STRIPE_SECRET_KEY` (ideally scoped to this beta branch) with the sandbox's **test-mode** secret key. Never change production or paste a key in GitHub/chat. Redeploy the branch preview because Vercel environment changes are not retroactive. Then use the read-only sandbox check before another attempt.
+
 ## Current known blockers
 - The `STRIPE_WEBHOOK_SECRET` private environment value still needs to be set in Supabase by the account owner.
 - No test invoice or test payment has been issued yet. A registered webhook does not establish webhook delivery success.
