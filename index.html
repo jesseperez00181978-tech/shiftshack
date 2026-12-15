@@ -1296,9 +1296,9 @@
 
 <section id="workMarketplace" class="work-marketplace">
   <div class="work-header">
-    <span class="work-kicker">New · Albuquerque MVP</span>
+    <span class="work-kicker">Beta Preview · Albuquerque</span>
     <h2>ShiftStack Work</h2>
-    <p>One place for local jobs, contract work, day work, service requests, and businesses that need extra hands.</p>
+    <p>Explore a local-work marketplace preview. Shared job posting and contractor hiring are not live yet. Do not treat preview listings as real offers.</p>
   </div>
 
   <div class="work-tabs">
@@ -1516,14 +1516,42 @@
 
 <script src="/shiftstack-backend.js"></script>
 <script>
-let jobs = JSON.parse(localStorage.getItem("jobs") || "[]");
+function readStoredJobs() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("jobs") || "[]");
+    return Array.isArray(stored) ? stored : [];
+  } catch (error) {
+    console.error("Could not read saved jobs; starting with an empty list.", error);
+    return [];
+  }
+}
+
+function readMarketplacePreviewList(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(stored) ? stored : [];
+  } catch (error) {
+    console.warn("Ignoring an unreadable marketplace preview list.", error);
+    return [];
+  }
+}
+
+// Date-only follow-ups must use the device's calendar day, not UTC.
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+let jobs = readStoredJobs();
 let currentFilter = "all";
 
 const MARKETPLACE_POSTS_KEY = "shiftstack_marketplace_posts_v1";
 const MARKETPLACE_RESPONSES_KEY = "shiftstack_marketplace_responses_v1";
 const WORK_PROFILE_KEY = "shiftstack_work_profile_v1";
-let marketplacePosts = JSON.parse(localStorage.getItem(MARKETPLACE_POSTS_KEY) || "[]");
-let marketplaceResponses = JSON.parse(localStorage.getItem(MARKETPLACE_RESPONSES_KEY) || "[]");
+let marketplacePosts = readMarketplacePreviewList(MARKETPLACE_POSTS_KEY);
+let marketplaceResponses = readMarketplacePreviewList(MARKETPLACE_RESPONSES_KEY);
 let liveMarketplacePosts = [];
 let liveBackendConfigured = false;
 
@@ -1567,7 +1595,7 @@ function updateWorkBackendNotice() {
   } else if (liveBackendConfigured) {
     notice.textContent = "Live marketplace is available. Sign in with ShiftStack Account to use real shared listings.";
   } else {
-    notice.textContent = "Marketplace preview: local demo mode until the live database is connected.";
+    notice.textContent = "MARKETPLACE PREVIEW ONLY: Posts and responses stay on this device. They are NOT delivered to other users. Payments are disabled.";
   }
 }
 
@@ -1894,13 +1922,13 @@ async function renderMarketplace() {
     const post = item.post;
     const match = item.match;
     const already = marketplaceResponses.some(row => row.postId === post.id);
-    const responseLabel = post.payType === "open" ? "Send Estimate" : "Apply / Respond";
+    const responseLabel = !post.live ? "Save Preview Response" : (post.payType === "open" ? "Send Estimate" : "Apply / Respond");
     const ownLivePost = post.live && post.ownerId === currentUserId;
     return `
       <article class="work-card">
         <h3>${escapeMarketplace(post.title)}</h3>
         <div class="work-meta">
-          ${post.demo ? '<span class="work-badge demo">DEMO</span>' : ''}
+          ${post.demo ? '<span class="work-badge demo">DEMO</span>' : (!post.live ? '<span class="work-badge demo">LOCAL PREVIEW</span>' : '')}
           ${post.live ? '<span class="work-badge work-match">LIVE</span>' : ''}
           ${match.label ? '<span class="work-badge ' + (match.score >= 70 ? 'work-match' : 'work-match-muted') + '">' + escapeMarketplace(match.label) + '</span>' : ''}
           <span class="work-badge">${escapeMarketplace(post.category)}</span>
@@ -1987,7 +2015,7 @@ async function postMarketplaceWork() {
 
   showWorkView("browse");
   await renderMarketplace();
-  alert(liveBackendConfigured ? "Work posted to the live ShiftStack marketplace." : "Work post added to the local marketplace preview.");
+  alert(liveBackendConfigured ? "Work posted to the live ShiftStack marketplace." : "Preview post saved on this device ONLY. It is NOT visible to employers or contractors.");
 }
 
 function findMarketplacePost(id) {
@@ -2052,13 +2080,13 @@ async function respondToMarketplaceWork(id) {
     id: "response-" + Date.now(),
     postId: id,
     note: note.trim(),
-    status: "Sent",
+    status: "Local draft",
     createdAt: new Date().toISOString()
   });
   saveMarketplace();
   await renderMarketplace();
   renderMyWork();
-  alert("Response saved in My Work.");
+  alert("Preview response saved on this device only. It was NOT sent to anyone.");
 }
 
 function saveMarketplaceJobToTracker(id) {
@@ -2394,7 +2422,7 @@ function render() {
     </div>
   `;
 
-  const todayDate = new Date().toISOString().split("T")[0];
+  const todayDate = localDateKey();
   const filteredJobs = getFilteredJobs(todayDate);
 
   filteredJobs.forEach(({ job, originalIndex }) => {
@@ -2489,13 +2517,13 @@ function escapeHtml(value) {
 }
 
 function markContacted(i) {
-  const today = new Date().toISOString().split("T")[0];
+  const today = localDateKey();
 
   jobs[i].lastContacted = today;
 
   const next = new Date();
   next.setDate(next.getDate() + 2);
-  jobs[i].followUp = next.toISOString().split("T")[0];
+  jobs[i].followUp = localDateKey(next);
 
   save();
   render();
@@ -2528,7 +2556,7 @@ function addJob() {
   if (!followUp) {
     const d = new Date();
     d.setDate(d.getDate() + 2);
-    followUp = d.toISOString().split("T")[0];
+    followUp = localDateKey(d);
   }
 
   jobs.unshift({
