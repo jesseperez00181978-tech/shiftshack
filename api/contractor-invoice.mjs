@@ -92,7 +92,7 @@ export default async function handler(req, res) {
 
     // Do not reserve or create an invoice for an unverified Connect account.
     const contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
-    if (contractor.livemode !== false || !contractor.payouts_enabled || contractor.capabilities?.transfers !== 'active') {
+    if (!contractor.payouts_enabled || contractor.capabilities?.transfers !== 'active') {
       return res.status(409).json({ error: 'Choose a sandbox Connect account enabled for transfers and payouts' });
     }
 
