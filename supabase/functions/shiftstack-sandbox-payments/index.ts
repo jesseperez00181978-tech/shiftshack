@@ -1,0 +1,244 @@
+// ShiftStack sandbox-only webhook and private invoice ledger gateway.
+// Supabase Edge Function, public entrypoint but never trusts an unsigned payment
+// or an unauthenticated ledger operation. No production payments.
+const SERVICE = "shiftstack-sandbox-payments";
+const MAX_BYTES = 128 * 1024;
+const ALLOWED_EVENTS = new Set([
+  "invoice.finalized", "invoice.paid", "invoice.payment_failed",
+  "invoice.voided", "invoice.marked_uncollectible"
+]);
+
+function reply(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  });
+}
+function failure(status, error) { return reply({ error }, status); }
+function serviceKey() {
+  // Legacy service role key remains available in the managed Edge runtime.
+  // Never send this value to a browser, log it, or store it in source.
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+}
+function baseUrl() { return Deno.env.get("SUPABASE_URL") || ""; }
+async function privileged(path, init = {}) {
+  const key = serviceKey();
+  const url = baseUrl();
+  if (!key || !url) throw new Error("Supabase service credentials unavailable");
+  const headers = {
+    apikey: key,
+    Authorization: "Bearer " + key,
+    "Content-Type": "application/json",
+    ...(init.headers || {})
+  };
+  const response = await fetch(url + path, { ...init, headers });
+  const parsed = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error("Database or Auth service request failed");
+    error.httpStatus = response.status;
+    throw error;
+  }
+  return parsed;
+}
+async function runtime() {
+  const rows = await privileged("/rest/v1/shiftstack_payment_runtime?id=eq.1&select=ledger_token_sha256,stripe_webhook_secret,webhook_endpoint_id");
+  return Array.isArray(rows) ? rows[0] : null;
+}
+function hex(bytes) { return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join(""); }
+async function sha256(value) {
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+function equalConstant(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
+async function authorized(req, conf) {
+  const auth = req.headers.get("authorization") || "";
+  if (!conf?.ledger_token_sha256 || !auth.startsWith("Bearer ")) return false;
+  const token = auth.slice(7);
+  if (token.length !== 64 || !/^[a-f0-9]{64}$/i.test(token)) return false;
+  return equalConstant(await sha256(token), conf.ledger_token_sha256);
+}
+async function bodyJson(req, max = 8192) {
+  const raw = await req.arrayBuffer();
+  if (raw.byteLength === 0 || raw.byteLength > max) throw new Error("Bad JSON request size");
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+function validUUID(value) { return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
+function safeQuote(value) { return typeof value === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(value); }
+function cents(value) { return Number.isSafeInteger(value) && value >= 0 && value <= 999999; }
+function account(value) { return typeof value === "string" && /^acct_[A-Za-z0-9]{8,}$/.test(value); }
+
+async function reserve(payload) {
+  const { postId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
+  if (!validUUID(postId) || !safeQuote(quoteId) || !account(contractorAccountId)
+      || typeof customerEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254
+      || !cents(laborCents) || laborCents < 1000 || !cents(materialsCents)
+      || !cents(amountCents) || !cents(platformFeeCents)
+      || laborCents + materialsCents !== amountCents
+      || Math.floor((laborCents * 1000 + 5000) / 10000) !== platformFeeCents) {
+    return failure(400, "Invalid invoice quote or amount");
+  }
+  const jobs = await privileged("/rest/v1/work_posts?id=eq." + encodeURIComponent(postId) + "&select=id,owner_id,assigned_worker_id,status&limit=1");
+  const job = Array.isArray(jobs) ? jobs[0] : null;
+  if (!job || job.status !== "assigned" || !validUUID(job.assigned_worker_id)) {
+    return failure(409, "A job must have an accepted contractor before invoicing");
+  }
+  const apps = await privileged("/rest/v1/work_applications?post_id=eq." + encodeURIComponent(postId) +
+      "&worker_id=eq." + encodeURIComponent(job.assigned_worker_id) + "&status=eq.accepted&select=id&limit=1");
+  if (!Array.isArray(apps) || !apps.length) return failure(409, "Accepted application not found");
+
+  // In this operator-only sandbox, the billing recipient must match the
+  // authenticated job owner's account, never an arbitrary supplied email.
+  const owner = await privileged("/auth/v1/admin/users/" + encodeURIComponent(job.owner_id));
+  if (!owner?.email || owner.email.trim().toLowerCase() !== customerEmail.trim().toLowerCase()) {
+    return failure(409, "The billing email must match the job owner");
+  }
+  const row = {
+    quote_id: quoteId,
+    post_id: job.id,
+    assigned_worker_id: job.assigned_worker_id,
+    contractor_account_id: contractorAccountId,
+    customer_email_hash: await sha256(customerEmail.trim().toLowerCase()),
+    currency: "usd",
+    labor_cents: laborCents, materials_cents: materialsCents,
+    amount_cents: amountCents, platform_fee_cents: platformFeeCents,
+    status: "creating"
+  };
+  try {
+    await privileged("/rest/v1/shiftstack_sandbox_invoices", {
+      method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row)
+    });
+  } catch (err) {
+    if (err.httpStatus === 409) return failure(409, "Quote or job already reserved. Check the payment ledger before retrying.");
+    throw err;
+  }
+  return reply({ reserved: true, quoteId, postId: job.id });
+}
+
+async function finalize(payload) {
+  const { quoteId, invoiceId, customerId, status, totalCents } = payload || {};
+  if (!safeQuote(quoteId) || !/^in_[A-Za-z0-9]+$/.test(invoiceId || "")
+      || !/^cus_[A-Za-z0-9]+$/.test(customerId || "")
+      || status !== "open" || !cents(totalCents)) {
+    return failure(400, "Invalid finalized invoice information");
+  }
+  const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
+    encodeURIComponent(quoteId) + "&status=eq.creating&select=amount_cents");
+  if (!Array.isArray(rows) || rows.length !== 1 || rows[0].amount_cents !== totalCents) {
+    return failure(409, "Invoice total or reserved quote does not match");
+  }
+  const saved = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
+    encodeURIComponent(quoteId) + "&status=eq.creating", {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({
+        stripe_invoice_id: invoiceId,
+        stripe_customer_id: customerId,
+        status: "open",
+        updated_at: new Date().toISOString()
+      })
+    });
+  if (!Array.isArray(saved) || saved.length !== 1) {
+    return failure(409, "Invoice ledger state changed; inspect Stripe before retrying");
+  }
+  return reply({ recorded: true, quoteId, invoiceId, status: "open" });
+}
+
+async function statusQuote(payload) {
+  const quoteId = payload?.quoteId;
+  if (!safeQuote(quoteId)) return failure(400, "Invalid quote reference");
+  const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
+    encodeURIComponent(quoteId) +
+    "&select=quote_id,post_id,stripe_invoice_id,status,amount_cents,platform_fee_cents,last_event_id,updated_at");
+  const row = Array.isArray(rows) ? rows[0] : null;
+  if (!row) return failure(404, "Quote not found");
+  return reply({ quoteId: row.quote_id, postId: row.post_id,
+    stripeInvoiceId: row.stripe_invoice_id, status: row.status,
+    amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
+    lastEventId: row.last_event_id, updatedAt: row.updated_at });
+}
+
+async function verifySignature(raw, header, secret) {
+  if (!secret?.startsWith("whsec_") || !header) return false;
+  const pairs = header.split(",").map(s => s.trim().split("="));
+  const t = pairs.find(p => p.length === 2 && p[0] === "t")?.[1];
+  if (!t || !/^\d{10}$/.test(t) || Math.abs(Math.floor(Date.now() / 1000) - Number(t)) > 300) return false;
+  const expectedSignatures = pairs.filter(p => p.length === 2 && p[0] === "v1" && /^[a-f0-9]{64}$/i.test(p[1])).map(p => p[1]);
+  if (!expectedSignatures.length) return false;
+  const stamp = new TextEncoder().encode(t + ".");
+  const joined = new Uint8Array(stamp.length + raw.length);
+  joined.set(stamp);
+  joined.set(raw, stamp.length);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = hex(await crypto.subtle.sign("HMAC", key, joined));
+  return expectedSignatures.some(sig => equalConstant(sig.toLowerCase(), digest));
+}
+
+async function webhook(req, conf) {
+  const raw = new Uint8Array(await req.arrayBuffer());
+  if (raw.length === 0 || raw.length > MAX_BYTES) return failure(413, "Invalid webhook body size");
+  if (!await verifySignature(raw, req.headers.get("stripe-signature"), conf?.stripe_webhook_secret)) {
+    return failure(400, "Invalid Stripe signature");
+  }
+  let event;
+  try { event = JSON.parse(new TextDecoder().decode(raw)); }
+  catch { return failure(400, "Invalid Stripe JSON"); }
+  if (event?.livemode !== false || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
+  if (!ALLOWED_EVENTS.has(event.type)) return reply({ received: true, ignored: true });
+  const inv = event.data?.object || {};
+  if (inv.object !== "invoice" || !/^in_[A-Za-z0-9]+$/.test(inv.id || "") || inv.livemode !== false) {
+    return failure(400, "Invalid invoice event");
+  }
+  const metadata = inv.metadata || {};
+  if (metadata.shiftstack_payment_type !== "physical_contractor_service" || !safeQuote(metadata.shiftstack_quote_id)) {
+    return reply({ received: true, ignored: true });
+  }
+  const destination = typeof inv.transfer_data?.destination === "string"
+    ? inv.transfer_data.destination : inv.transfer_data?.destination?.id;
+  const eventTime = event.created;
+  if (!Number.isSafeInteger(eventTime) || !cents(inv.total) || !cents(inv.amount_paid || 0)
+      || !cents(inv.application_fee_amount) || !account(destination)) {
+    return failure(400, "Invalid invoice monetary fields");
+  }
+  try {
+    const result = await privileged("/rest/v1/rpc/shiftstack_apply_invoice_event", {
+      method: "POST", body: JSON.stringify({
+        p_event_id: event.id, p_quote_id: metadata.shiftstack_quote_id,
+        p_invoice_id: inv.id, p_event_type: event.type,
+        p_invoice_status: inv.status || "", p_total_cents: inv.total,
+        p_amount_paid_cents: inv.amount_paid || 0,
+        p_fee_cents: inv.application_fee_amount, p_event_created: eventTime,
+        p_destination_account: destination, p_currency: inv.currency,
+        p_paid_out_of_band: inv.paid_out_of_band === true
+      })
+    });
+    return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
+  } catch {
+    // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
+    return failure(503, "Invoice event could not be reconciled");
+  }
+}
+
+Deno.serve(async req => {
+  const route = new URL(req.url).pathname.split("/").pop();
+  if (req.method === "GET" && route === "health") {
+    return reply({ service: SERVICE, livemode: false, status: "running" });
+  }
+  if (req.method !== "POST") return failure(405, "POST only");
+  try {
+    const conf = await runtime();
+    if (!conf) return failure(503, "Sandbox ledger is not configured");
+    if (route === "webhook") return webhook(req, conf);
+    if (!["reserve", "finalize", "status"].includes(route)) return failure(404, "Route not found");
+    if (!await authorized(req, conf)) return failure(401, "Not authorized");
+    const payload = await bodyJson(req);
+    if (route === "reserve") return reserve(payload);
+    if (route === "finalize") return finalize(payload);
+    return statusQuote(payload);
+  } catch {
+    // No secrets, request payloads, or customer email addresses in logs.
+    return failure(503, "Sandbox invoice service unavailable");
+  }
+});
