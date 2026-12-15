@@ -65,7 +65,7 @@ test("marketplace must retain core job tracker and Play Billing", () => {
 });
 
 test("inline marketplace script parses without running on a customer device", () => {
-  const scripts = [...app.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...app.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, "Expected at least one inline script");
   for (const [, source] of scripts) new Function(source);
 });
