@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/work-marketplace-release-candidate-20261215
+      - design/shiftstack-compact-mobile-20261215
 permissions:
   contents: read
 jobs:

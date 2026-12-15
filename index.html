@@ -1256,21 +1256,100 @@
         grid-template-columns: repeat(2, 1fr);
       }
     }
+
+/* Compact tabbed ShiftStack mobile layout, developed alongside original design. */
+body { max-width:900px; margin:0 auto; padding:12px 13px; }
+.app-header { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+.brand { display:flex; gap:10px; align-items:center; }
+.brand-icon { width:42px; height:42px; display:grid; place-items:center; font-size:23px;
+  border-radius:11px; background:linear-gradient(140deg,#184860,#0e7490); }
+.brand strong { font-size:22px; letter-spacing:-.03em; display:block; line-height:1; color:#67e8f9; }
+.brand small { color:#a3b2c4; font-size:11px; margin-top:5px; display:block; }
+.theme-chip { width:43px; min-width:43px; margin:0; padding:9px; color:white; background:#293747; }
+.app-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:0 0 13px;
+  padding:5px; background:#111c29; border:1px solid #2f4153; border-radius:15px; }
+.app-nav .nav-choice, .app-nav .premium-btn { min-width:0; width:100%; margin:0; padding:10px 2px;
+  min-height:42px; font-size:12px; border-radius:10px; background:transparent; color:#c5d4e4; box-shadow:none; }
+.app-nav .nav-choice.active, .app-nav .premium-btn.active { background:linear-gradient(135deg,#087dab,#0d9488);
+  color:#fff; box-shadow:0 2px 12px #00445a88; }
+.app-screen { display:none !important; }
+#workMarketplace, #resumePanel { display:none !important; }
+body[data-active-screen="jobs"] #jobsScreen { display:block !important; }
+body[data-active-screen="work"] #workMarketplace { display:block !important; }
+body[data-active-screen="resumes"] #resumePanel { display:block !important; }
+body[data-active-screen="premium"] #premiumScreen { display:block !important; }
+.screen-intro h2 { color:#f7fafc; margin:0; font-size:22px; }
+.screen-intro p { color:#a1aec0; margin:4px 0 11px; font-size:12px; }
+#jobsScreen #stats { margin:4px 0; padding:5px; }
+#jobsScreen .stats-grid { gap:6px; margin:5px 0; }
+#jobsScreen .stat-card { padding:9px 3px; border-radius:10px; }
+#jobsScreen .stat-number { font-size:20px; }
+#jobsScreen .stat-label { font-size:11px; }
+#jobsScreen .filter-buttons { margin:10px 0; gap:5px; flex-wrap:nowrap; }
+#jobsScreen .filter-buttons button { flex:1; width:auto; margin:0; padding:9px 4px; font-size:12px; }
+.compact-detail { background:#152230; border:1px solid #304659; border-radius:12px; margin:10px 0; }
+.compact-detail summary { cursor:pointer; color:#91e9fb; padding:11px 13px; font-size:14px; font-weight:700; }
+.detail-body { padding:0 12px 12px; }
+.detail-body input, .detail-body select { margin:5px 0; }
+.saved-heading { color:#cbd5e1; font-size:14px; font-weight:bold; margin:15px 0 7px; }
+#workMarketplace { padding:11px; margin:0; }
+.market-title { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+#workMarketplace .market-title h2 { font-size:22px; margin:0; }
+.account-trigger { width:auto; flex:none; margin:0; padding:8px 10px; font-size:12px;
+  color:#f8fafc; background:#334155; }
+#workMarketplace .work-header p { margin:7px 0 9px; font-size:12px; }
+#workMarketplace .work-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:8px 0; }
+#workMarketplace .work-tabs button { min-width:0; margin:0; padding:9px 3px; font-size:12px; }
+#workMarketplace .work-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+#workMarketplace .work-toolbar select { min-width:0; margin:0; padding:9px 5px; font-size:12px; }
+#workMarketplace .work-feed { gap:7px; margin-top:8px; }
+#workMarketplace .work-card { padding:11px; border-radius:11px; }
+#workMarketplace .work-card h3 { font-size:16px; }
+#workMarketplace .work-card p { font-size:12px; margin:6px 0; }
+#workMarketplace .work-badge { font-size:10px; padding:3px 6px; }
+#workMarketplace .work-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:8px; }
+#workMarketplace .work-actions button { padding:9px 4px; font-size:12px; }
+#workMarketplace .work-notice { padding:7px 9px; font-size:11px; }
+#workMarketplace .account-panel { padding:11px; margin:10px 0; }
+#workMarketplace .account-grid, #workMarketplace .account-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#workMarketplace .account-grid .full { grid-column:1/-1; }
+#workMarketplace .account-grid input, #workMarketplace .account-grid select { margin:4px 0; }
+.market-card-details { border-top:1px solid #354557; margin-top:8px; }
+.market-card-details summary { cursor:pointer; font-weight:700; padding:8px 0 1px;
+  color:#7dd3fc; font-size:12px; }
+.premium-cta { padding:12px; background:#172130; border:1px solid #344054; border-radius:12px; }
+.premium-cta p { font-size:13px; color:#cbd5e1; line-height:1.45; margin:0 0 9px; }
+.premium-cta button { margin:0; font-size:14px; }
+.premium-workflow-panel { display:none !important; }
+body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="true"] { display:block !important; }
+.light-mode .app-nav,.light-mode .compact-detail,.light-mode .premium-cta { background:#ecf2f7; }
+.light-mode .app-nav .nav-choice { color:#334155; }
+.light-mode .app-nav .nav-choice.active { color:white; }
+.light-mode .screen-intro h2 { color:#111827; }
+@media(max-width:400px) { body { padding:10px; } .app-nav .nav-choice { font-size:11px; }
+  #workMarketplace .work-badge { font-size:9px; } }
   </style>
 </head>
 
-<body>
+<body data-active-screen="jobs">
 
-<h1>ShiftStack &#128188;</h1>
+<header class="app-header"><div class="brand"><span class="brand-icon">&#128188;</span><span><strong>ShiftStack</strong><small>Jobs &amp; local work</small></span></div>
+<button type="button" id="themeToggle" class="theme-chip" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">&#9790;</button></header>
+<nav class="app-nav" aria-label="Main navigation">
+<button type="button" class="nav-choice active" data-tab="jobs" aria-current="page" onclick="setAppScreen('jobs')">&#128188; Jobs</button>
+<button type="button" class="nav-choice" data-tab="work" onclick="setAppScreen('work')">&#128736; Work</button>
+<button type="button" class="nav-choice" data-tab="resumes" onclick="setAppScreen('resumes')">&#128196; Resumes</button>
+<button type="button" class="nav-choice premium-btn" data-tab="premium" onclick="setAppScreen('premium')">&#9733; Premium</button>
+</nav>
 
-<button id="themeToggle" onclick="toggleTheme()">&#127769; Dark Mode</button>
-<button class="premium-btn" onclick="showPremium()">&#11088; ShiftStack Premium</button>
-<button class="resume-launch" onclick="toggleResumePanel()">&#128196; Resumes</button>
 
-<button class="work-launch" onclick="toggleWorkMarketplace()">&#128736;&#65039; ShiftStack Work</button>
 
-<button class="account-launch" onclick="toggleShiftStackAccount()">&#128100; ShiftStack Account</button>
-
+<section id="workMarketplace" class="work-marketplace">
+  <div class="work-header">
+    <span class="work-kicker">Beta Preview · Albuquerque</span>
+    <div class="market-title"><h2>Local Work</h2><button type="button" class="account-trigger" onclick="toggleShiftStackAccount()">&#128100; Account</button></div>
+    <p>Browse local jobs and services. Listings are previews until shared accounts launch.</p>
+  </div>
 <section id="shiftStackAccountPanel" class="account-panel">
   <h2>ShiftStack Account</h2>
   <p>A live account lets your work posts, applications, and profile exist across devices and be visible to other ShiftStack users.</p>
@@ -1293,19 +1372,11 @@
   <div id="shiftStackAccountStatus" class="account-status">Checking marketplace backend…</div>
 </section>
 
-
-<section id="workMarketplace" class="work-marketplace">
-  <div class="work-header">
-    <span class="work-kicker">Beta Preview · Albuquerque</span>
-    <h2>ShiftStack Work</h2>
-    <p>Explore a local-work marketplace preview. Shared job posting and contractor hiring are not live yet. Do not treat preview listings as real offers.</p>
-  </div>
-
   <div class="work-tabs">
-    <button id="workBrowseTab" class="active" onclick="showWorkView('browse')">Browse Work</button>
-    <button id="workPostTab" onclick="showWorkView('post')">Post Work</button>
+    <button id="workBrowseTab" class="active" onclick="showWorkView('browse')">Browse</button>
+    <button id="workPostTab" onclick="showWorkView('post')">Post</button>
     <button id="workMyTab" onclick="showWorkView('my')">My Work</button>
-    <button id="workProfileTab" onclick="showWorkView('profile')">Work Profile</button>
+    <button id="workProfileTab" onclick="showWorkView('profile')">Profile</button>
   </div>
 
   <div id="workBrowseView" class="work-view active">
@@ -1331,7 +1402,7 @@
         <option>Full-time</option>
       </select>
     </div>
-    <div id="workBackendNotice" class="work-notice">Marketplace preview: checking live backend…</div>
+    <div id="workBackendNotice" class="work-notice">Preview only: listings are not shared, payments are off.</div>
     <div id="workFeed" class="work-feed"></div>
   </div>
 
@@ -1443,7 +1514,20 @@
 </section>
 
 
-<input id="jobInput" placeholder="Company name">
+<section id="jobsScreen" class="app-screen">
+<div class="screen-intro"><h2>My Jobs</h2><p>Applications, interviews and follow-ups</p></div>
+<div id="jobCount" onclick="showJobSummary()"></div>
+
+<div class="filter-buttons">
+  <button onclick="setFilter('all', this)" class="active-filter">All</button>
+  <button onclick="setFilter('overdue', this)">Overdue</button>
+  <button onclick="setFilter('today', this)">Today</button>
+  <button onclick="setFilter('nolink', this)">No Link</button>
+</div>
+
+<div id="stats" class="job"></div>
+
+<details class="compact-detail" id="addJobDetails"><summary>+ Add a Job</summary><div class="detail-body"><input id="jobInput" placeholder="Company name">
 <input id="locationInput" placeholder="Location (example: Albuquerque, NM)">
 <input id="jobNotes" placeholder="Notes (optional)">
 <input id="payInput" type="number" min="0" step="0.01" placeholder="Pay per hour (optional)">
@@ -1467,7 +1551,10 @@
 
 <button onclick="addJob()">Add Job</button>
 
-<div class="search-panel">
+</div></details>
+<div class="saved-heading">Saved applications</div>
+<div id="list"></div>
+<details class="compact-detail"><summary>Search Jobs</summary><div class="detail-body"><div class="search-panel">
   <input id="jobSearchInput" placeholder="Search jobs...">
   <input id="jobSearchLocation" placeholder="Search location (default: Albuquerque, NM)">
 
@@ -1496,24 +1583,30 @@
 <label class="import" for="importFile">&#128194; Restore Jobs Backup</label>
 <input type="file" id="importFile" onchange="importJobs(event)">
 
-<div id="jobCount" onclick="showJobSummary()"></div>
+</div><div class="detail-body"><section class="migration-panel">
+  <h3>&#128260; Transfer & Migration</h3>
+  <p>
+    Moving to a newer ShiftStack file? Export everything from the old version, then import that file into the new one.
+    Jobs, resumes, and job-linked resume copies are included.
+  </p>
 
-<div class="filter-buttons">
-  <button onclick="setFilter('all', this)" class="active-filter">All</button>
-  <button onclick="setFilter('overdue', this)">Overdue</button>
-  <button onclick="setFilter('today', this)">Today</button>
-  <button onclick="setFilter('nolink', this)">No Link</button>
-</div>
+  <div class="migration-actions">
+    <button onclick="exportShiftStackData()">&#128190; Export All Data</button>
 
-<div id="stats" class="job"></div>
-<div id="list"></div>
+    <button onclick="document.getElementById('shiftStackImportFile').click()">&#128194; Import ShiftStack Data</button>
+    <input id="shiftStackImportFile" type="file" accept=".json,application/json" style="display:none" onchange="importShiftStackData(event)">
+  </div>
 
+  <div id="migrationStatus" class="migration-status"></div>
+</section></div>
+</details>
 <div style="text-align:center; color:#777; font-size:12px; margin:30px 0 15px;">
   ShiftStack v2.1 Work Marketplace Preview<br>
   Built by Jesse Perez<br>
   With assistance from ChatGPT
 </div>
 
+</section>
 <script src="/shiftstack-backend.js"></script>
 <script>
 function readStoredJobs() {
@@ -1554,6 +1647,33 @@ let marketplacePosts = readMarketplacePreviewList(MARKETPLACE_POSTS_KEY);
 let marketplaceResponses = readMarketplacePreviewList(MARKETPLACE_RESPONSES_KEY);
 let liveMarketplacePosts = [];
 let liveBackendConfigured = false;
+
+function setAppScreen(screen, shouldScroll = true) {
+  if (!["jobs", "work", "resumes", "premium"].includes(screen)) return;
+  document.body.dataset.activeScreen = screen;
+  document.querySelectorAll(".app-nav [data-tab]").forEach(button => {
+    const active = button.dataset.tab === screen;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  if (screen === "work") {
+    document.getElementById("workMarketplace")?.classList.add("open");
+    renderMarketplace();
+    renderMyWork();
+  }
+  if (screen === "resumes") {
+    document.getElementById("resumePanel")?.classList.add("open");
+    renderResumes();
+    populateTailorSelectors();
+  }
+  if (screen === "premium") refreshPremiumEntitlement();
+  if (shouldScroll) window.scrollTo(0, 0);
+}
+window.addEventListener("load", () => {
+  const screen = new URLSearchParams(window.location.search).get("screen");
+  if (["jobs", "work", "resumes", "premium"].includes(screen)) setAppScreen(screen, false);
+});
 
 function toggleShiftStackAccount() {
   const panel = document.getElementById("shiftStackAccountPanel");
@@ -1835,15 +1955,7 @@ function escapeMarketplace(value) {
     .replaceAll("'", "&#039;");
 }
 
-function toggleWorkMarketplace() {
-  const panel = document.getElementById("workMarketplace");
-  panel.classList.toggle("open");
-  if (panel.classList.contains("open")) {
-    renderMarketplace();
-    renderMyWork();
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-}
+function toggleWorkMarketplace() { setAppScreen("work"); }
 
 function showWorkView(view) {
   ["browse", "post", "my", "profile"].forEach(name => {
@@ -1937,11 +2049,13 @@ async function renderMarketplace() {
           <span class="work-badge pay">${escapeMarketplace(marketplacePayText(post))}</span>
         </div>
         <p><strong>&#128205; ${escapeMarketplace(post.location || "Location not set")}</strong>${post.date ? " · " + escapeMarketplace(post.date) : ""}</p>
+        <details class="market-card-details"><summary>Details &amp; requirements</summary>
         <p>${escapeMarketplace(post.description || "No description provided.")}</p>
         <div class="work-meta">
           ${post.tools ? '<span class="work-badge">Tools: ' + escapeMarketplace(post.tools) + '</span>' : ''}
           ${post.materials ? '<span class="work-badge">' + escapeMarketplace(post.materials) + '</span>' : ''}
         </div>
+        </details>
         <div class="work-actions">
           ${ownLivePost ? '<button class="work-secondary" disabled>Your Post</button>' : '<button onclick="respondToMarketplaceWork(\'' + escapeMarketplace(post.id) + '\')">' + (already ? 'Response Sent' : responseLabel) + '</button>'}
           <button class="work-secondary" onclick="saveMarketplaceJobToTracker('${escapeMarketplace(post.id)}')">Save to Job Tracker</button>
@@ -2844,11 +2958,14 @@ function setPremiumUi(active) {
 
   const button = document.querySelector(".premium-btn");
   if (button) {
-    button.textContent = active
-      ? "\u2B50 ShiftStack Premium - Active"
-      : "\u2B50 ShiftStack Premium";
+    button.textContent = active ? "\u2605 Premium \u2713" : "\u2605 Premium";
+    button.title = active ? "Premium is active" : "See Premium options";
   }
 
+  const status = document.getElementById("premiumStatusText");
+  if (status) status.textContent = active
+    ? "Your Premium subscription is active. Career tools are ready below."
+    : "Advanced career tools require an active Google Play subscription.";
   const panel = document.querySelector(".premium-workflow-panel");
   if (panel) {
     panel.dataset.premiumActive = active ? "true" : "false";
@@ -2995,15 +3112,7 @@ function loadResumes() {
   populateTailorSelectors();
 }
 
-function toggleResumePanel() {
-  const panel = document.getElementById("resumePanel");
-  panel.classList.toggle("open");
-  if (panel.classList.contains("open")) {
-    renderResumes();
-    populateTailorSelectors();
-    setTimeout(() => panel.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  }
-}
+function toggleResumePanel() { setAppScreen("resumes"); }
 
 function clearResumeForm() {
   [
@@ -4075,6 +4184,10 @@ function renderOffers() {
 
 
 
+<section id="premiumScreen" class="app-screen">
+<div class="screen-intro"><h2>Premium</h2><p>Interview preparation and career tools</p></div>
+<div class="premium-cta"><p id="premiumStatusText">Advanced tools are available with an active Google Play subscription.</p>
+<button type="button" onclick="showPremium()">&#9733; Activate or restore Premium</button></div>
 <section class="premium-workflow-panel">
   <h2>&#11088; Premium Career Tools</h2>
   <p>Prepare for interviews and compare offers using the jobs already tracked in ShiftStack.</p>
@@ -4126,23 +4239,9 @@ function renderOffers() {
     <div id="offerComparisonList"></div>
   </div>
 </section>
-
-<section class="migration-panel">
-  <h3>&#128260; Transfer & Migration</h3>
-  <p>
-    Moving to a newer ShiftStack file? Export everything from the old version, then import that file into the new one.
-    Jobs, resumes, and job-linked resume copies are included.
-  </p>
-
-  <div class="migration-actions">
-    <button onclick="exportShiftStackData()">&#128190; Export All Data</button>
-
-    <button onclick="document.getElementById('shiftStackImportFile').click()">&#128194; Import ShiftStack Data</button>
-    <input id="shiftStackImportFile" type="file" accept=".json,application/json" style="display:none" onchange="importShiftStackData(event)">
-  </div>
-
-  <div id="migrationStatus" class="migration-status"></div>
 </section>
+
+
 
 </body>
   </html>
