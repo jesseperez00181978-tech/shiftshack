@@ -44,6 +44,38 @@ async function stripeRequest(path, params, idem) {
   return data;
 }
 
+async function verifyStripeInvoiceRouting(finalized, quote) {
+  // Stripe Invoice objects omit Connect routing fields in current API versions.
+  // Verify the linked PaymentIntent instead, after following its invoice payment relation.
+  if (finalized.livemode !== false || finalized.status !== 'open'
+      || finalized.total !== quote.amountCents || finalized.currency !== 'usd'
+      || finalized.metadata?.shiftstack_quote_id !== quote.quoteId
+      || finalized.metadata?.shiftstack_post_id !== quote.postId
+      || finalized.metadata?.shiftstack_payment_type !== 'physical_contractor_service'
+      || !/^https:\/\/invoice\.stripe\.com\//.test(finalized.hosted_invoice_url || '')) {
+    throw new Error('Stripe invoice identity and total did not match the reserved quote');
+  }
+  const payments = await stripeRequest('/invoice_payments?invoice=' +
+    encodeURIComponent(finalized.id) + '&limit=10');
+  const paymentIds = (payments.data || [])
+    .filter(entry => entry.payment?.type === 'payment_intent' && /^pi_[A-Za-z0-9]+$/.test(entry.payment?.payment_intent || ''))
+    .map(entry => entry.payment.payment_intent);
+  if (paymentIds.length !== 1) throw new Error('Invoice did not have exactly one verifiable PaymentIntent');
+  const paymentIntent = await stripeRequest('/payment_intents/' + encodeURIComponent(paymentIds[0]));
+  const destination = typeof paymentIntent.transfer_data?.destination === 'string'
+    ? paymentIntent.transfer_data.destination : paymentIntent.transfer_data?.destination?.id;
+  if (paymentIntent.livemode !== false
+      || paymentIntent.amount !== quote.amountCents
+      || paymentIntent.currency !== 'usd'
+      || paymentIntent.application_fee_amount !== quote.platformFeeCents
+      || destination !== quote.contractorAccountId
+      || paymentIntent.customer !== finalized.customer
+      || !['requires_payment_method','requires_confirmation','requires_action','processing'].includes(paymentIntent.status)) {
+    throw new Error('Stripe PaymentIntent fee or recipient did not match the reserved quote');
+  }
+  return paymentIntent.id;
+}
+
 class LedgerError extends Error {
   constructor(code, message) { super(message); this.statusCode = code; }
 }
@@ -189,22 +221,16 @@ export default async function handler(req, res) {
       auto_advance: 'false'
     }, prefix + '-finalize');
 
-    const destination = typeof finalized.transfer_data?.destination === 'string'
-      ? finalized.transfer_data.destination : finalized.transfer_data?.destination?.id;
-    if (finalized.livemode !== false || finalized.status !== 'open'
-        || finalized.total !== quote.amountCents || finalized.currency !== 'usd'
-        || destination !== quote.contractorAccountId
-        || finalized.application_fee_amount !== quote.platformFeeCents
-        || finalized.metadata?.shiftstack_quote_id !== quote.quoteId
-        || !finalized.hosted_invoice_url) {
-      throw new Error('Stripe invoice did not match the reserved quote');
-    }
+    const paymentIntentId = await verifyStripeInvoiceRouting(finalized, quote);
 
-    // Do not release the Stripe hosted invoice URL until persistence succeeds.
+    // Durable verified routing must be recorded before any URL is released.
     await ledgerRequest('finalize', {
       quoteId: quote.quoteId,
       invoiceId: finalized.id,
       customerId: customer.id,
+      paymentIntentId,
+      contractorAccountId: quote.contractorAccountId,
+      platformFeeCents: quote.platformFeeCents,
       status: finalized.status,
       totalCents: finalized.total
     });
