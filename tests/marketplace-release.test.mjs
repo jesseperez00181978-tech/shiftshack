@@ -64,6 +64,12 @@ test("marketplace must retain core job tracker and Play Billing", () => {
   assert.match(app, /function toggleWorkMarketplace\(/);
 });
 
+test("inline marketplace script parses without running on a customer device", () => {
+  const scripts = [...app.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)];
+  assert.ok(scripts.length > 0, "Expected at least one inline script");
+  for (const [, source] of scripts) new Function(source);
+});
+
 test("date-only reminders avoid UTC calendar drift", () => {
   assert.match(app, /const todayDate = localDateKey\(\)/);
   assert.match(app, /jobs\[i\]\.followUp = localDateKey\(next\)/);
