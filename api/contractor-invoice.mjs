@@ -1,15 +1,22 @@
-import { timingSafeEqual } from 'node:crypto';
 import { validateQuote } from '../lib/contractor-invoice.mjs';
 
-// Admin-only, single-use, physical-contractor-service invoices in private test mode.
-// No Stripe secret or Connect account credentials enter the browser.
+// Signed-in job-owner-only, single-use sandbox invoices for real-world services.
+// Verify the Supabase access token on the server, never trust the client user object.
 const BETA_BRANCH = 'feature/shiftstack-marketplace-stripe-integration-20261215';
 
-function authorized(header, secret) {
-  if (!secret || secret.length < 24 || typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
-  const given = Buffer.from(header.slice(7));
-  const expected = Buffer.from(secret);
-  return given.length === expected.length && timingSafeEqual(given, expected);
+async function authenticatedOwner(header) {
+  if (typeof header !== 'string' || header.length > 4096
+      || !/^Bearer [A-Za-z0-9_.-]+$/.test(header)) return null;
+  const response = await fetch(process.env.SHIFTSTACK_SUPABASE_URL + '/auth/v1/user', {
+    headers: {
+      apikey: process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: header
+    }, cache: 'no-store'
+  });
+  if (!response.ok) return null;
+  const user = await response.json().catch(() => null);
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(user?.id || '') || typeof user?.email !== 'string') return null;
+  return { id: user.id, email: user.email.trim().toLowerCase() };
 }
 
 function sandboxReady() {
@@ -18,7 +25,7 @@ function sandboxReady() {
     && process.env.CONTRACTOR_PAYMENTS_ENABLED === 'true'
     && process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED === 'true'
     && /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || '')
-    && !!process.env.CONTRACTOR_ADMIN_TOKEN
+    && !!process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY
     && /^[a-f0-9]{64}$/.test(process.env.SHIFTSTACK_LEDGER_TOKEN || '')
     && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(process.env.SHIFTSTACK_SUPABASE_URL || '');
 }
@@ -72,8 +79,11 @@ export default async function handler(req, res) {
   if (!sandboxReady()) {
     return res.status(503).json({ error: 'Sandbox contractor invoicing is not configured' });
   }
-  if (!authorized(req.headers.authorization, process.env.CONTRACTOR_ADMIN_TOKEN)) {
-    return res.status(401).json({ error: 'Not authorized' });
+  let owner;
+  try { owner = await authenticatedOwner(req.headers.authorization); }
+  catch { return res.status(503).json({ error: 'Could not validate your ShiftStack session. No invoice created.' }); }
+  if (!owner) {
+    return res.status(401).json({ error: 'Sign in to ShiftStack as the job owner, then reopen the sandbox invoice.' });
   }
 
   try {
@@ -89,6 +99,9 @@ export default async function handler(req, res) {
     } catch (err) {
       return res.status(400).json({ error: err instanceof SyntaxError ? 'Invalid JSON' : err.message });
     }
+    if (quote.customerEmail.trim().toLowerCase() !== owner.email) {
+      return res.status(403).json({ error: 'Customer billing email must match your signed-in job-owner account.' });
+    }
 
     // Do not reserve or create an invoice for an unverified Connect account.
     const contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
@@ -100,6 +113,7 @@ export default async function handler(req, res) {
     // Reusing a quote or issuing a second invoice for one job fails closed.
     await ledgerRequest('reserve', {
       postId: quote.postId,
+      ownerId: owner.id,
       quoteId: quote.quoteId,
       customerEmail: quote.customerEmail,
       contractorAccountId: quote.contractorAccountId,
