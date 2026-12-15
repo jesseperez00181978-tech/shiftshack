@@ -7,7 +7,12 @@ on:
       - 'api/shiftstack-backend-config.mjs'
       - 'api/contractor-invoice.mjs'
       - 'lib/contractor-invoice.mjs'
+      - 'lib/stripe-webhook.mjs'
+      - 'api/stripe-webhook.mjs'
+      - 'api/marketplace-health.mjs'
       - 'tests/contractor-invoice.test.mjs'
+      - 'tests/stripe-webhook.test.mjs'
+      - 'supabase/migrations/**'
       - 'tests/marketplace-release.test.mjs'
       - '.github/workflows/marketplace-release.yml'
   push:
@@ -29,4 +34,7 @@ jobs:
       - run: node --check api/shiftstack-backend-config.mjs
       - run: node --check api/contractor-invoice.mjs
       - run: node --check lib/contractor-invoice.mjs
-      - run: node --test tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs
+      - run: node --check lib/stripe-webhook.mjs
+      - run: node --check api/stripe-webhook.mjs
+      - run: node --check api/marketplace-health.mjs
+      - run: node --test --test-concurrency=1 tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs tests/stripe-webhook.test.mjs
