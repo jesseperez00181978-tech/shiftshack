@@ -2033,11 +2033,13 @@ async function renderMarketplace() {
           <span class="work-badge pay">${escapeMarketplace(marketplacePayText(post))}</span>
         </div>
         <p><strong>&#128205; ${escapeMarketplace(post.location || "Location not set")}</strong>${post.date ? " · " + escapeMarketplace(post.date) : ""}</p>
+        <details class="market-card-details"><summary>Details &amp; requirements</summary>
         <p>${escapeMarketplace(post.description || "No description provided.")}</p>
         <div class="work-meta">
           ${post.tools ? '<span class="work-badge">Tools: ' + escapeMarketplace(post.tools) + '</span>' : ''}
           ${post.materials ? '<span class="work-badge">' + escapeMarketplace(post.materials) + '</span>' : ''}
         </div>
+        </details>
         <div class="work-actions">
           ${ownLivePost ? '<button class="work-secondary" disabled>Your Post</button>' : '<button onclick="respondToMarketplaceWork(\'' + escapeMarketplace(post.id) + '\')">' + (already ? 'Response Sent' : responseLabel) + '</button>'}
           <button class="work-secondary" onclick="saveMarketplaceJobToTracker('${escapeMarketplace(post.id)}')">Save to Job Tracker</button>
