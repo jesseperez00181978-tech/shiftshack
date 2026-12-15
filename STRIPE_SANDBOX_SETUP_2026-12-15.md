@@ -40,8 +40,20 @@ The first $95 ShiftStack invoice attempt returned generic HTTP 502. Read-only ch
 
 Action: in Stripe, select `Shiftstack sandbox` and locate its test API secret. In Vercel `shiftshack` project > Settings > Environment Variables, update **Preview** variable `STRIPE_SECRET_KEY` (ideally scoped to this beta branch) with the sandbox's **test-mode** secret key. Never change production or paste a key in GitHub/chat. Redeploy the branch preview because Vercel environment changes are not retroactive. Then use the read-only sandbox check before another attempt.
 
+## 2026-12-15, 2:12 PM Mountain: first Stripe sandbox invoice and recovery
+
+- The corrected Preview key was verified against platform `acct_1UVdbiIdIRk55qfJ`.
+- A test-only $95.00 invoice `in_1Un31HIdIRk55qfJ7obzP0SE` was finalized in Stripe (`open`, not paid) for the assigned Work job. Stripe created PaymentIntent `pi_3Un31IIdIRk55qfJ2ccep2zR`.
+- On PaymentIntent read, independently verified amount 9500 cents, platform application fee 950 cents, destination `acct_1Uie3IIdIR4cn2a2`, currency USD, and `livemode=false`.
+- Initial code incorrectly looked for `application_fee_amount` and `transfer_data` on the Invoice object; Stripe returns them on the linked PaymentIntent. That is why the browser displayed a generic failure even though Stripe created the open invoice.
+- Applied migration `20261215211539_verify_stripe_invoice_paymentintent_routing_and_webhook_20261215` to add stored verified routing, protect open/paid invoice states, and allow signed Invoice webhook events that omit the legacy fee/destination fields.
+- Reconciled exactly the existing invoice and PaymentIntent into the **existing reserved row**. Status is `open` (NOT paid). No second invoice was created.
+- Updated the sandbox Edge webhook function, Vercel invoice API, and a new owner-authenticated `/api/contractor-invoice-status` recovery check. The invoice form now detects the existing invoice, displays its Stripe-hosted test link and blocks duplicate creation. Test coverage added to CI.
+- Real signed `invoice.finalized` event delivery is not yet verified after the update. Earlier webhook calls returned HTTP 400, and Stripe reported the event pending. Before processing a test payment, resend the already-existing `invoice.finalized` event via Stripe Dashboard and confirm Supabase recorded exactly one receipt.
+- No real payment or test payment has been processed. Production and Google Play unchanged.
+
 ## Current known blockers
 - The `STRIPE_WEBHOOK_SECRET` private environment value still needs to be set in Supabase by the account owner.
-- No test invoice or test payment has been issued yet. A registered webhook does not establish webhook delivery success.
+- One Stripe **test invoice** exists (open/unpaid) and is linked to the verified PaymentIntent and Supabase ledger; webhook delivery and any payment remain unverified.
 - This pilot still uses an admin-only invoice creator and a fixed sample 10%-of-labor fee. Contractor identities are not automatically linked to their Connect accounts, and there is no complete refunds/disputes lifecycle.
 - Production is intentionally disabled and must remain disabled until a separate reviewed release.
