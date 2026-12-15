@@ -2229,6 +2229,21 @@ function saveMarketplaceJobToTracker(id) {
   alert("Saved to your ShiftStack job tracker.");
 }
 
+async function viewReceivedApplications(postId) {
+  try {
+    const rows = await ShiftStackBackend.listApplicationsForPost(postId);
+    const items = Array.isArray(rows) ? rows : [];
+    const message = items.map(item => {
+      const name = item.profiles?.display_name || "ShiftStack worker";
+      const estimate = item.estimate_amount != null ? " (estimate $" + item.estimate_amount + ")" : "";
+      return name + estimate + ": " + (item.message || "No message");
+    }).join("\n\n");
+    alert(items.length ? "Applications received:\n\n" + message : "No applications received yet.");
+  } catch (error) {
+    alert("Could not load applications: " + (error.message || "unknown error"));
+  }
+}
+
 async function renderMyWork() {
   const target = document.getElementById("workMyContent");
   if (!target) return;
@@ -2268,6 +2283,7 @@ async function renderMyWork() {
                   <span class="work-badge pay">${escapeMarketplace(marketplacePayText(post))}</span>
                 </div>
                 <p>${escapeMarketplace(post.location)} · ${escapeMarketplace(post.category)}</p>
+                <button type="button" class="work-secondary" onclick="viewReceivedApplications('${escapeMarketplace(row.id)}')">View Applicants</button>
               </div>
             `;
           }).join("")
