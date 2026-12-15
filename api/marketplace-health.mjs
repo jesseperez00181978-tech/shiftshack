@@ -42,7 +42,8 @@ export default async function handler(req, res) {
     mode: 'preview_read_only',
     auth: results[0],
     tables: Object.fromEntries(tables.map((table, i) => [table, results[i + 1]])),
-    liveMarketEnabled: false,
-    note: 'Read-only diagnostics do not establish RLS or payment readiness.'
+    sharedPrivateBetaEnabled: process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED === 'true',
+    publicMarketEnabled: false,
+    note: 'A 401 anonymous table probe is expected after hardening. Authentication, RLS and payments require separate tests.'
   });
 }
