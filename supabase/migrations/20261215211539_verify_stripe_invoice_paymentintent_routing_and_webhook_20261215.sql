@@ -90,4 +90,4 @@ end;
 $$;
 revoke all on function public.shiftstack_apply_invoice_event(text,text,text,text,text,integer,integer,integer,bigint,text,text,boolean)
   from public,anon,authenticated;
-grant execute on function public.shiftstack_apply_invoice_event(text,text,text,text,integer,integer,integer,bigint,text,text,boolean) to service_role;
+grant execute on function public.shiftstack_apply_invoice_event(text,text,text,text,text,integer,integer,integer,bigint,text,text,boolean) to service_role;
