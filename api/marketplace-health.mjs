@@ -24,9 +24,10 @@ export default async function handler(req, res) {
         headers: { apikey: key, accept: 'application/json' },
         signal: AbortSignal.timeout(7000)
       });
-      return response.ok ? 'reachable' :
+      const state = response.ok ? 'reachable' :
         response.status === 404 ? 'missing' :
         [401, 403].includes(response.status) ? 'access_denied' : 'unavailable';
+      return state + '_' + response.status;
     } catch {
       return 'unreachable';
     }
