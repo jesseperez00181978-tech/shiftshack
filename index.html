@@ -1583,7 +1583,23 @@ body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="
 <label class="import" for="importFile">&#128194; Restore Jobs Backup</label>
 <input type="file" id="importFile" onchange="importJobs(event)">
 
-</div></details>
+</div><div class="detail-body"><section class="migration-panel">
+  <h3>&#128260; Transfer & Migration</h3>
+  <p>
+    Moving to a newer ShiftStack file? Export everything from the old version, then import that file into the new one.
+    Jobs, resumes, and job-linked resume copies are included.
+  </p>
+
+  <div class="migration-actions">
+    <button onclick="exportShiftStackData()">&#128190; Export All Data</button>
+
+    <button onclick="document.getElementById('shiftStackImportFile').click()">&#128194; Import ShiftStack Data</button>
+    <input id="shiftStackImportFile" type="file" accept=".json,application/json" style="display:none" onchange="importShiftStackData(event)">
+  </div>
+
+  <div id="migrationStatus" class="migration-status"></div>
+</section></div>
+</details>
 <div style="text-align:center; color:#777; font-size:12px; margin:30px 0 15px;">
   ShiftStack v2.1 Work Marketplace Preview<br>
   Built by Jesse Perez<br>
@@ -4225,22 +4241,7 @@ function renderOffers() {
 </section>
 </section>
 
-<section class="migration-panel">
-  <h3>&#128260; Transfer & Migration</h3>
-  <p>
-    Moving to a newer ShiftStack file? Export everything from the old version, then import that file into the new one.
-    Jobs, resumes, and job-linked resume copies are included.
-  </p>
 
-  <div class="migration-actions">
-    <button onclick="exportShiftStackData()">&#128190; Export All Data</button>
-
-    <button onclick="document.getElementById('shiftStackImportFile').click()">&#128194; Import ShiftStack Data</button>
-    <input id="shiftStackImportFile" type="file" accept=".json,application/json" style="display:none" onchange="importShiftStackData(event)">
-  </div>
-
-  <div id="migrationStatus" class="migration-status"></div>
-</section>
 
 </body>
   </html>
