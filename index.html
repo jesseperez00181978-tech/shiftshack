@@ -1256,6 +1256,78 @@
         grid-template-columns: repeat(2, 1fr);
       }
     }
+
+/* Compact tabbed ShiftStack mobile layout, developed alongside original design. */
+body { max-width:900px; margin:0 auto; padding:12px 13px; }
+.app-header { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+.brand { display:flex; gap:10px; align-items:center; }
+.brand-icon { width:42px; height:42px; display:grid; place-items:center; font-size:23px;
+  border-radius:11px; background:linear-gradient(140deg,#184860,#0e7490); }
+.brand strong { font-size:22px; letter-spacing:-.03em; display:block; line-height:1; color:#67e8f9; }
+.brand small { color:#a3b2c4; font-size:11px; margin-top:5px; display:block; }
+.theme-chip { width:43px; min-width:43px; margin:0; padding:9px; color:white; background:#293747; }
+.app-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:0 0 13px;
+  padding:5px; background:#111c29; border:1px solid #2f4153; border-radius:15px; }
+.app-nav .nav-choice, .app-nav .premium-btn { min-width:0; width:100%; margin:0; padding:10px 2px;
+  min-height:42px; font-size:12px; border-radius:10px; background:transparent; color:#c5d4e4; box-shadow:none; }
+.app-nav .nav-choice.active, .app-nav .premium-btn.active { background:linear-gradient(135deg,#087dab,#0d9488);
+  color:#fff; box-shadow:0 2px 12px #00445a88; }
+.app-screen { display:none !important; }
+#workMarketplace, #resumePanel { display:none !important; }
+body[data-active-screen="jobs"] #jobsScreen { display:block !important; }
+body[data-active-screen="work"] #workMarketplace { display:block !important; }
+body[data-active-screen="resumes"] #resumePanel { display:block !important; }
+body[data-active-screen="premium"] #premiumScreen { display:block !important; }
+.screen-intro h2 { color:#f7fafc; margin:0; font-size:22px; }
+.screen-intro p { color:#a1aec0; margin:4px 0 11px; font-size:12px; }
+#jobsScreen #stats { margin:4px 0; padding:5px; }
+#jobsScreen .stats-grid { gap:6px; margin:5px 0; }
+#jobsScreen .stat-card { padding:9px 3px; border-radius:10px; }
+#jobsScreen .stat-number { font-size:20px; }
+#jobsScreen .stat-label { font-size:11px; }
+#jobsScreen .filter-buttons { margin:10px 0; gap:5px; flex-wrap:nowrap; }
+#jobsScreen .filter-buttons button { flex:1; width:auto; margin:0; padding:9px 4px; font-size:12px; }
+.compact-detail { background:#152230; border:1px solid #304659; border-radius:12px; margin:10px 0; }
+.compact-detail summary { cursor:pointer; color:#91e9fb; padding:11px 13px; font-size:14px; font-weight:700; }
+.detail-body { padding:0 12px 12px; }
+.detail-body input, .detail-body select { margin:5px 0; }
+.saved-heading { color:#cbd5e1; font-size:14px; font-weight:bold; margin:15px 0 7px; }
+#workMarketplace { padding:11px; margin:0; }
+.market-title { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+#workMarketplace .market-title h2 { font-size:22px; margin:0; }
+.account-trigger { width:auto; flex:none; margin:0; padding:8px 10px; font-size:12px;
+  color:#f8fafc; background:#334155; }
+#workMarketplace .work-header p { margin:7px 0 9px; font-size:12px; }
+#workMarketplace .work-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:8px 0; }
+#workMarketplace .work-tabs button { min-width:0; margin:0; padding:9px 3px; font-size:12px; }
+#workMarketplace .work-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+#workMarketplace .work-toolbar select { min-width:0; margin:0; padding:9px 5px; font-size:12px; }
+#workMarketplace .work-feed { gap:7px; margin-top:8px; }
+#workMarketplace .work-card { padding:11px; border-radius:11px; }
+#workMarketplace .work-card h3 { font-size:16px; }
+#workMarketplace .work-card p { font-size:12px; margin:6px 0; }
+#workMarketplace .work-badge { font-size:10px; padding:3px 6px; }
+#workMarketplace .work-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:8px; }
+#workMarketplace .work-actions button { padding:9px 4px; font-size:12px; }
+#workMarketplace .work-notice { padding:7px 9px; font-size:11px; }
+#workMarketplace .account-panel { padding:11px; margin:10px 0; }
+#workMarketplace .account-grid, #workMarketplace .account-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#workMarketplace .account-grid .full { grid-column:1/-1; }
+#workMarketplace .account-grid input, #workMarketplace .account-grid select { margin:4px 0; }
+.market-card-details { border-top:1px solid #354557; margin-top:8px; }
+.market-card-details summary { cursor:pointer; font-weight:700; padding:8px 0 1px;
+  color:#7dd3fc; font-size:12px; }
+.premium-cta { padding:12px; background:#172130; border:1px solid #344054; border-radius:12px; }
+.premium-cta p { font-size:13px; color:#cbd5e1; line-height:1.45; margin:0 0 9px; }
+.premium-cta button { margin:0; font-size:14px; }
+.premium-workflow-panel { display:none !important; }
+body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="true"] { display:block !important; }
+.light-mode .app-nav,.light-mode .compact-detail,.light-mode .premium-cta { background:#ecf2f7; }
+.light-mode .app-nav .nav-choice { color:#334155; }
+.light-mode .app-nav .nav-choice.active { color:white; }
+.light-mode .screen-intro h2 { color:#111827; }
+@media(max-width:400px) { body { padding:10px; } .app-nav .nav-choice { font-size:11px; }
+  #workMarketplace .work-badge { font-size:9px; } }
   </style>
 </head>
 
