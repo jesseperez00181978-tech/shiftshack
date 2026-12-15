@@ -26,10 +26,13 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <body><main>
 <header><div class="logo">🧰</div><div><h1>ShiftStack Contractor Payments</h1><div class="sub">Separate from ShiftStack Premium and Google Play Billing</div></div></header>
 <section>
-<h2>Private invoice creator</h2>
-<p>For real-world services only. Agree on the service and price before issuing an invoice. Stripe securely processes payment and sends the contractor's share to their connected account.</p>
+<h2>Private sandbox invoice creator</h2>
+<p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands.</p>
 <p class="muted">Admin access only. Your token stays in this page's memory, is never saved, and should only be entered on your trusted HTTPS site.</p>
 <form id="form">
+<label for="postId">Accepted ShiftStack job ID</label>
+<input id="postId" required readonly title="Open this page from My Work on an assigned job" placeholder="Open from My Work after accepting a contractor">
+<small>To prevent billing the wrong job, open this page from its assigned job card.</small>
 <label for="token">Contractor admin token</label>
 <input id="token" type="password" autocomplete="off" required minlength="24" placeholder="Admin token configured privately on Vercel">
 <label for="account">Contractor Stripe Connect account</label>
@@ -52,16 +55,18 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <div id="invoice-result" class="hidden">
 <p style="margin-top:16px"><strong>Secure invoice:</strong> <a id="invoice-link" target="_blank" rel="noopener noreferrer">Open Stripe invoice</a></p>
 <button id="copy" class="secondary" type="button">Copy payment link</button>
-<p class="muted" style="margin-top:12px">Share this link with the customer. Check the payment status in the Stripe Dashboard. A link is not proof of payment.</p>
+<p class="muted" style="margin-top:12px">Test-mode invoice only. A created link is NOT a verified payment. Check the ShiftStack ledger and Stripe sandbox status before treating it as paid.</p>
 </div>
 </section>
 <section><h2>Important safeguards</h2>
-<p>This tool is for an authorized ShiftStack operator, not a public customer checkout. Each quote creates a one-time Stripe invoice. Verify the connected account before billing; handle disputes and refunds through Stripe. Never type your Stripe secret key into this page.</p>
+<p>This tool is for authorized ShiftStack sandbox operators only, not public checkout. Each assigned job can reserve only one test invoice. Check the contractor account ownership manually. Do not enter a live Stripe key or a real customer payment card. Refunds, disputes and transfers require separate review before any public launch.</p>
 </section>
 </main>
 <script>
 const byId=id=>document.getElementById(id);
 byId('quote').value='SS-'+crypto.randomUUID();
+const postId = new URL(location.href).searchParams.get('postId') || '';
+if (/^[0-9a-f-]{36}$/i.test(postId)) byId('postId').value = postId;
 let invoiceUrl='';
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 function cents(id){
@@ -90,7 +95,7 @@ byId('form').addEventListener('submit',async(e)=>{
   const result=await fetch('/api/contractor-invoice',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+byId('token').value},
    body:JSON.stringify({
-    contractorAccountId:byId('account').value.trim(),customerEmail:byId('email').value.trim(),
+    postId:byId('postId').value.trim(),contractorAccountId:byId('account').value.trim(),customerEmail:byId('email').value.trim(),
     serviceDescription:byId('description').value.trim(),laborUsd:byId('labor').value.trim(),
     materialsUsd:byId('materials').value.trim()||'0',
     quoteId:byId('quote').value.trim()
@@ -103,7 +108,7 @@ byId('form').addEventListener('submit',async(e)=>{
    throw new Error('Unexpected Stripe invoice URL');
   invoiceUrl=link.href;byId('invoice-link').href=invoiceUrl;
   byId('invoice-result').classList.remove('hidden');
-  status.classList.add('good');status.textContent='Invoice created. Reference: '+data.invoiceId;
+  status.classList.add('good');status.textContent='SANDBOX invoice created and logged. Await test payment and webhook confirmation. Reference: '+data.invoiceId;
   byId('quote').value='SS-'+crypto.randomUUID();
  }catch(err){status.classList.add('bad');status.textContent=err.message||'Unexpected error';}
  finally{button.disabled=false;}
