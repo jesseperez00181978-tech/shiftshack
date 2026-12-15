@@ -71,6 +71,11 @@ function cents(value) { return Number.isSafeInteger(value) && value >= 0 && valu
 function account(value) { return typeof value === "string" && /^acct_[A-Za-z0-9]{8,}$/.test(value); }
 
 async function reserve(payload) {
+  // Payment issuance is unavailable until Stripe's signing secret is installed.
+  // Never create an invoice whose events cannot be authenticated and recorded.
+  if (!/^whsec_[a-zA-Z0-9]+$/.test(Deno.env.get("STRIPE_WEBHOOK_SECRET") || "")) {
+    return failure(503, "Configure the Stripe sandbox webhook signing secret first");
+  }
   const { postId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
   if (!validUUID(postId) || !safeQuote(quoteId) || !account(contractorAccountId)
       || typeof customerEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254
