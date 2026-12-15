@@ -76,8 +76,8 @@ async function reserve(payload) {
   if (!/^whsec_[a-zA-Z0-9]+$/.test(Deno.env.get("STRIPE_WEBHOOK_SECRET") || "")) {
     return failure(503, "Configure the Stripe sandbox webhook signing secret first");
   }
-  const { postId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
-  if (!validUUID(postId) || !safeQuote(quoteId) || !account(contractorAccountId)
+  const { postId, ownerId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
+  if (!validUUID(postId) || !validUUID(ownerId) || !safeQuote(quoteId) || !account(contractorAccountId)
       || typeof customerEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254
       || !cents(laborCents) || laborCents < 1000 || !cents(materialsCents)
       || !cents(amountCents) || !cents(platformFeeCents)
@@ -87,8 +87,8 @@ async function reserve(payload) {
   }
   const jobs = await privileged("/rest/v1/work_posts?id=eq." + encodeURIComponent(postId) + "&select=id,owner_id,assigned_worker_id,status&limit=1");
   const job = Array.isArray(jobs) ? jobs[0] : null;
-  if (!job || job.status !== "assigned" || !validUUID(job.assigned_worker_id)) {
-    return failure(409, "A job must have an accepted contractor before invoicing");
+  if (!job || job.owner_id !== ownerId || job.status !== "assigned" || !validUUID(job.assigned_worker_id)) {
+    return failure(403, "Only the assigned job owner can issue a sandbox invoice");
   }
   const apps = await privileged("/rest/v1/work_applications?post_id=eq." + encodeURIComponent(postId) +
       "&worker_id=eq." + encodeURIComponent(job.assigned_worker_id) + "&status=eq.accepted&select=id&limit=1");
