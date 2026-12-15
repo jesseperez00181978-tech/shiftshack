@@ -1259,18 +1259,25 @@
   </style>
 </head>
 
-<body>
+<body data-active-screen="jobs">
 
-<h1>ShiftStack &#128188;</h1>
+<header class="app-header"><div class="brand"><span class="brand-icon">&#128188;</span><span><strong>ShiftStack</strong><small>Jobs &amp; local work</small></span></div>
+<button type="button" id="themeToggle" class="theme-chip" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">&#9790;</button></header>
+<nav class="app-nav" aria-label="Main navigation">
+<button type="button" class="nav-choice active" data-tab="jobs" aria-current="page" onclick="setAppScreen('jobs')">&#128188; Jobs</button>
+<button type="button" class="nav-choice" data-tab="work" onclick="setAppScreen('work')">&#128736; Work</button>
+<button type="button" class="nav-choice" data-tab="resumes" onclick="setAppScreen('resumes')">&#128196; Resumes</button>
+<button type="button" class="nav-choice premium-btn" data-tab="premium" onclick="setAppScreen('premium')">&#9733; Premium</button>
+</nav>
 
-<button id="themeToggle" onclick="toggleTheme()">&#127769; Dark Mode</button>
-<button class="premium-btn" onclick="showPremium()">&#11088; ShiftStack Premium</button>
-<button class="resume-launch" onclick="toggleResumePanel()">&#128196; Resumes</button>
 
-<button class="work-launch" onclick="toggleWorkMarketplace()">&#128736;&#65039; ShiftStack Work</button>
 
-<button class="account-launch" onclick="toggleShiftStackAccount()">&#128100; ShiftStack Account</button>
-
+<section id="workMarketplace" class="work-marketplace">
+  <div class="work-header">
+    <span class="work-kicker">Beta Preview · Albuquerque</span>
+    <div class="market-title"><h2>Local Work</h2><button type="button" class="account-trigger" onclick="toggleShiftStackAccount()">&#128100; Account</button></div>
+    <p>Browse local jobs and services. Listings are previews until shared accounts launch.</p>
+  </div>
 <section id="shiftStackAccountPanel" class="account-panel">
   <h2>ShiftStack Account</h2>
   <p>A live account lets your work posts, applications, and profile exist across devices and be visible to other ShiftStack users.</p>
@@ -1293,19 +1300,11 @@
   <div id="shiftStackAccountStatus" class="account-status">Checking marketplace backend…</div>
 </section>
 
-
-<section id="workMarketplace" class="work-marketplace">
-  <div class="work-header">
-    <span class="work-kicker">Beta Preview · Albuquerque</span>
-    <h2>ShiftStack Work</h2>
-    <p>Explore a local-work marketplace preview. Shared job posting and contractor hiring are not live yet. Do not treat preview listings as real offers.</p>
-  </div>
-
   <div class="work-tabs">
-    <button id="workBrowseTab" class="active" onclick="showWorkView('browse')">Browse Work</button>
-    <button id="workPostTab" onclick="showWorkView('post')">Post Work</button>
+    <button id="workBrowseTab" class="active" onclick="showWorkView('browse')">Browse</button>
+    <button id="workPostTab" onclick="showWorkView('post')">Post</button>
     <button id="workMyTab" onclick="showWorkView('my')">My Work</button>
-    <button id="workProfileTab" onclick="showWorkView('profile')">Work Profile</button>
+    <button id="workProfileTab" onclick="showWorkView('profile')">Profile</button>
   </div>
 
   <div id="workBrowseView" class="work-view active">
@@ -1331,7 +1330,7 @@
         <option>Full-time</option>
       </select>
     </div>
-    <div id="workBackendNotice" class="work-notice">Marketplace preview: checking live backend…</div>
+    <div id="workBackendNotice" class="work-notice">Preview only: listings are not shared, payments are off.</div>
     <div id="workFeed" class="work-feed"></div>
   </div>
 
