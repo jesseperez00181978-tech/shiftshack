@@ -2420,6 +2420,7 @@ async function renderMyWork() {
                 </div>
                 <p>${escapeMarketplace(post.location)} · ${escapeMarketplace(post.category)}</p>
                 <button type="button" class="work-secondary" onclick="viewReceivedApplications('${escapeMarketplace(row.id)}')">View Applicants</button>
+                ${post.status === "assigned" ? '<button type="button" class="work-secondary" onclick="window.open(\'/contractor-payments.html?postId=' + encodeURIComponent(row.id) + '\', \'_blank\', \'noopener\')">Create Sandbox Invoice</button>' : ''}
               </div>
             `;
           }).join("")
