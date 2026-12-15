@@ -48,12 +48,23 @@ test('token comparison helper accepts exact token only', () => {
 import handler from '../api/contractor-invoice.mjs';
 
 test('invoice endpoint rejects unsafe environments and invalid requests without contacting Stripe', async () => {
-  const names = ['VERCEL_ENV', 'VERCEL_GIT_COMMIT_REF', 'CONTRACTOR_PAYMENTS_ENABLED', 'STRIPE_SECRET_KEY', 'CONTRACTOR_ADMIN_TOKEN', 'SHIFTSTACK_LEDGER_TOKEN', 'SHIFTSTACK_SUPABASE_URL', 'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED'];
+  const names = ['VERCEL_ENV', 'VERCEL_GIT_COMMIT_REF', 'CONTRACTOR_PAYMENTS_ENABLED', 'STRIPE_SECRET_KEY', 'SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY', 'SHIFTSTACK_LEDGER_TOKEN', 'SHIFTSTACK_SUPABASE_URL', 'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED'];
   const original = Object.fromEntries(names.map(name => [name, process.env[name]]));
   const originalFetch = globalThis.fetch;
   let stripeCalls = 0;
-  globalThis.fetch = async () => { stripeCalls++; throw new Error('Unexpected network request'); };
-  const token = 'dummy-test-token-not-a-real-secret';
+  let authCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      authCalls++;
+      return { ok: true, json: async () => ({
+        id: '11111111-1111-4111-8111-111111111111',
+        email: 'customer@example.com'
+      }) };
+    }
+    stripeCalls++;
+    throw new Error('Unexpected Stripe or ledger network request');
+  };
+  const token = 'fake.header.signature';
   const invoke = async (overrides = {}) => {
     const req = { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: valid, ...overrides };
     const res = { code: 0, setHeader() {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
@@ -67,7 +78,7 @@ test('invoice endpoint rejects unsafe environments and invalid requests without 
       CONTRACTOR_PAYMENTS_ENABLED: 'true',
       SHIFTSTACK_MARKETPLACE_LIVE_ENABLED: 'true',
       STRIPE_SECRET_KEY: 'sk_test_dummy',
-      CONTRACTOR_ADMIN_TOKEN: token,
+      SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_dummy',
       SHIFTSTACK_LEDGER_TOKEN: 'a'.repeat(64),
       SHIFTSTACK_SUPABASE_URL: 'https://sandbox-id.supabase.co'
     });
@@ -90,11 +101,13 @@ test('invoice endpoint rejects unsafe environments and invalid requests without 
     assert.equal((await invoke()).code, 503);
     process.env.SHIFTSTACK_LEDGER_TOKEN = 'a'.repeat(64);
     assert.equal((await invoke({headers: {'content-type': 'application/json'}})).code, 401);
+    assert.equal((await invoke({body: {...valid, customerEmail: 'wrong@example.com'}})).code, 403);
     assert.equal((await invoke({method: 'GET'})).code, 405);
     for (const body of [{...valid, laborUsd: '-2'}, {...valid, materialsUsd: '-1'}, {...valid, laborUsd: '9.99'}, {...valid, laborUsd: '9999.99', materialsUsd: '0.01'}, '{']) {
       assert.equal((await invoke({body})).code, 400);
     }
     assert.equal(stripeCalls, 0);
+    assert.ok(authCalls >= 1, 'valid session checked with Supabase Auth');
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of names) {
