@@ -1442,7 +1442,20 @@
 </section>
 
 
-<input id="jobInput" placeholder="Company name">
+<section id="jobsScreen" class="app-screen">
+<div class="screen-intro"><h2>My Jobs</h2><p>Applications, interviews and follow-ups</p></div>
+<div id="jobCount" onclick="showJobSummary()"></div>
+
+<div class="filter-buttons">
+  <button onclick="setFilter('all', this)" class="active-filter">All</button>
+  <button onclick="setFilter('overdue', this)">Overdue</button>
+  <button onclick="setFilter('today', this)">Today</button>
+  <button onclick="setFilter('nolink', this)">No Link</button>
+</div>
+
+<div id="stats" class="job"></div>
+
+<details class="compact-detail" id="addJobDetails"><summary>+ Add an application</summary><div class="detail-body"><input id="jobInput" placeholder="Company name">
 <input id="locationInput" placeholder="Location (example: Albuquerque, NM)">
 <input id="jobNotes" placeholder="Notes (optional)">
 <input id="payInput" type="number" min="0" step="0.01" placeholder="Pay per hour (optional)">
@@ -1466,7 +1479,10 @@
 
 <button onclick="addJob()">Add Job</button>
 
-<div class="search-panel">
+</div></details>
+<div class="saved-heading">Saved applications</div>
+<div id="list"></div>
+<details class="compact-detail"><summary>Search, backup and settings</summary><div class="detail-body"><div class="search-panel">
   <input id="jobSearchInput" placeholder="Search jobs...">
   <input id="jobSearchLocation" placeholder="Search location (default: Albuquerque, NM)">
 
@@ -1495,24 +1511,14 @@
 <label class="import" for="importFile">&#128194; Restore Jobs Backup</label>
 <input type="file" id="importFile" onchange="importJobs(event)">
 
-<div id="jobCount" onclick="showJobSummary()"></div>
-
-<div class="filter-buttons">
-  <button onclick="setFilter('all', this)" class="active-filter">All</button>
-  <button onclick="setFilter('overdue', this)">Overdue</button>
-  <button onclick="setFilter('today', this)">Today</button>
-  <button onclick="setFilter('nolink', this)">No Link</button>
-</div>
-
-<div id="stats" class="job"></div>
-<div id="list"></div>
-
+</div></details>
 <div style="text-align:center; color:#777; font-size:12px; margin:30px 0 15px;">
   ShiftStack v2.1 Work Marketplace Preview<br>
   Built by Jesse Perez<br>
   With assistance from ChatGPT
 </div>
 
+</section>
 <script src="/shiftstack-backend.js"></script>
 <script>
 function readStoredJobs() {
@@ -4074,6 +4080,10 @@ function renderOffers() {
 
 
 
+<section id="premiumScreen" class="app-screen">
+<div class="screen-intro"><h2>Premium</h2><p>Interview preparation and career tools</p></div>
+<div class="premium-cta"><p id="premiumStatusText">Advanced tools are available with an active Google Play subscription.</p>
+<button type="button" onclick="showPremium()">&#9733; Activate or restore Premium</button></div>
 <section class="premium-workflow-panel">
   <h2>&#11088; Premium Career Tools</h2>
   <p>Prepare for interviews and compare offers using the jobs already tracked in ShiftStack.</p>
@@ -4124,6 +4134,7 @@ function renderOffers() {
     <button style="margin-top:10px;" onclick="saveOffer()">&#128190; Save Offer</button>
     <div id="offerComparisonList"></div>
   </div>
+</section>
 </section>
 
 <section class="migration-panel">
