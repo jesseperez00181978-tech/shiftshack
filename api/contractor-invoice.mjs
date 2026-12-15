@@ -103,10 +103,33 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Customer billing email must match your signed-in job-owner account.' });
     }
 
-    // Do not reserve or create an invoice for an unverified Connect account.
-    const contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
+    // Verify that the preview key belongs to the exact connected Stripe
+    // sandbox, not the similarly named LIVE platform or a different test account.
+    // Every step below is read-only until the durable ledger reservation.
+    let platform;
+    try {
+      platform = await stripeRequest('/account');
+    } catch {
+      return res.status(503).json({
+        error: 'Stripe sandbox API key failed validation. Check the Vercel Preview STRIPE_SECRET_KEY for the Shiftstack sandbox account (test key only). No invoice created.'
+      });
+    }
+    if (platform?.id !== 'acct_1UVdbiIdIRk55qfJ') {
+      return res.status(409).json({
+        error: 'Stripe test key belongs to a different Stripe account. Select the Shiftstack sandbox platform key in Vercel Preview. No invoice created.'
+      });
+    }
+
+    let contractor;
+    try {
+      contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
+    } catch {
+      return res.status(409).json({
+        error: 'Could not verify this Connect account under the Shiftstack sandbox platform. No invoice created.'
+      });
+    }
     if (!contractor.payouts_enabled || contractor.capabilities?.transfers !== 'active') {
-      return res.status(409).json({ error: 'Choose a sandbox Connect account enabled for transfers and payouts' });
+      return res.status(409).json({ error: 'Choose a sandbox Connect account enabled for transfers and payouts. No invoice created.' });
     }
 
     // Durable reservation BEFORE contacting Stripe with any mutation.
