@@ -75,3 +75,23 @@ test("date-only reminders avoid UTC calendar drift", () => {
   assert.match(app, /jobs\[i\]\.followUp = localDateKey\(next\)/);
   assert.match(app, /followUp = localDateKey\(d\)/);
 });
+
+test("compact mobile design has all four screens without duplicating data fields", () => {
+  for (const tab of ["jobs", "work", "resumes", "premium"]) {
+    assert.match(app, new RegExp('data-tab="' + tab + '"'));
+  }
+  for (const id of ["jobsScreen", "workMarketplace", "resumePanel", "premiumScreen", "jobInput", "shiftStackAccountPanel"]) {
+    assert.equal(app.split('id="' + id + '"').length - 1, 1, id + " must appear once");
+  }
+  assert.match(app, /function setAppScreen\(/);
+  assert.match(app, /data-active-screen="jobs"/);
+  assert.match(app, /class="compact-detail"/);
+  assert.match(app, /<nav class="app-nav"/);
+});
+
+test("marketplace preview keeps description details expandable and separate from actions", () => {
+  assert.match(app, /<details class="market-card-details">/);
+  assert.match(app, /<summary>Details &amp; requirements<\/summary>/);
+  assert.match(app, /<div class="work-actions">/);
+  assert.match(app, /class="work-account-chip"|class="account-trigger"/);
+});
