@@ -3,7 +3,7 @@ name: Verify ShiftStack Android wrapper
 on:
   push:
     branches:
-      - fix/android-launcher-v4
+      - release/shiftstack-android-v5-staging
     paths:
       - 'android/**'
       - '.github/workflows/verify-shiftstack-android.yml'
@@ -44,7 +44,7 @@ jobs:
           test -f gradle/wrapper/gradle-wrapper.jar
           test -f gradle/wrapper/gradle-wrapper.properties
           grep -Fq "'shiftshack.vercel.app'" app/build.gradle
-          grep -Fq 'versionCode 4' app/build.gradle
+          grep -Fq 'versionCode 5' app/build.gradle
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
 
       - name: Compile release sources without signing or publishing
