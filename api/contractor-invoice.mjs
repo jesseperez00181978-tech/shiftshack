@@ -1,14 +1,26 @@
 import { timingSafeEqual } from 'node:crypto';
 import { validateQuote } from '../lib/contractor-invoice.mjs';
 
-// Admin-only route for quoted, real-world contractor services.
-// Creates a *single payable invoice*, rather than a reusable Payment Link.
-// No card details or secret keys are accepted/stored by ShiftStack's browser.
+// Admin-only, single-use, physical-contractor-service invoices in private test mode.
+// No Stripe secret or Connect account credentials enter the browser.
+const BETA_BRANCH = 'feature/shiftstack-marketplace-stripe-integration-20261215';
+
 function authorized(header, secret) {
   if (!secret || secret.length < 24 || typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
   const given = Buffer.from(header.slice(7));
   const expected = Buffer.from(secret);
   return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function sandboxReady() {
+  return process.env.VERCEL_ENV === 'preview'
+    && process.env.VERCEL_GIT_COMMIT_REF === BETA_BRANCH
+    && process.env.CONTRACTOR_PAYMENTS_ENABLED === 'true'
+    && process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED === 'true'
+    && /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || '')
+    && !!process.env.CONTRACTOR_ADMIN_TOKEN
+    && /^[a-f0-9]{64}$/.test(process.env.SHIFTSTACK_LEDGER_TOKEN || '')
+    && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(process.env.SHIFTSTACK_SUPABASE_URL || '');
 }
 
 async function stripeRequest(path, params, idem) {
@@ -20,9 +32,35 @@ async function stripeRequest(path, params, idem) {
     options.body = new URLSearchParams(params).toString();
   }
   const result = await fetch('https://api.stripe.com/v1' + path, options);
-  const data = await result.json();
+  const data = await result.json().catch(() => ({}));
   if (!result.ok) throw new Error(data?.error?.message || 'Stripe rejected the request');
   return data;
+}
+
+class LedgerError extends Error {
+  constructor(code, message) { super(message); this.statusCode = code; }
+}
+
+async function ledgerRequest(action, body) {
+  const target = process.env.SHIFTSTACK_SUPABASE_URL +
+    '/functions/v1/shiftstack-sandbox-payments/' + action;
+  const response = await fetch(target, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + process.env.SHIFTSTACK_LEDGER_TOKEN,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = response.status === 400 || response.status === 409 ? response.status : 503;
+    const safe = response.status === 409
+      ? 'Quote is already reserved or the job is not eligible; review the job and payment ledger before retrying.'
+      : (response.status === 400 ? 'Invalid sandbox invoice data.' : 'Payment ledger unavailable; no invoice can be issued.');
+    throw new LedgerError(code, safe);
+  }
+  return result;
 }
 
 export default async function handler(req, res) {
@@ -30,16 +68,14 @@ export default async function handler(req, res) {
   res.setHeader('Allow', 'POST');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
 
-  // Fail closed. A new branch or preview must not issue live invoices by accident.
-  if (process.env.VERCEL_ENV !== 'preview'
-      || process.env.CONTRACTOR_PAYMENTS_ENABLED !== 'true'
-      || !/^sk_test_/.test(process.env.STRIPE_SECRET_KEY || '')
-      || !process.env.CONTRACTOR_ADMIN_TOKEN) {
-    return res.status(503).json({ error: 'Contractor invoicing is not configured' });
+  // No production deployment, non-beta preview, live key or untracked invoice.
+  if (!sandboxReady()) {
+    return res.status(503).json({ error: 'Sandbox contractor invoicing is not configured' });
   }
   if (!authorized(req.headers.authorization, process.env.CONTRACTOR_ADMIN_TOKEN)) {
     return res.status(401).json({ error: 'Not authorized' });
   }
+
   try {
     if (!String(req.headers['content-type'] || '').startsWith('application/json')) {
       return res.status(415).json({ error: 'JSON required' });
@@ -54,11 +90,24 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: err instanceof SyntaxError ? 'Invalid JSON' : err.message });
     }
 
-    // Confirm this is a Stripe account connected to this platform, ready to receive funds.
+    // Do not reserve or create an invoice for an unverified Connect account.
     const contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
-    if (!contractor.payouts_enabled || contractor.capabilities?.transfers !== 'active') {
-      return res.status(409).json({ error: 'Contractor must finish Stripe Connect onboarding before payment' });
+    if (contractor.livemode !== false || !contractor.payouts_enabled || contractor.capabilities?.transfers !== 'active') {
+      return res.status(409).json({ error: 'Choose a sandbox Connect account enabled for transfers and payouts' });
     }
+
+    // Durable reservation BEFORE contacting Stripe with any mutation.
+    // Reusing a quote or issuing a second invoice for one job fails closed.
+    await ledgerRequest('reserve', {
+      postId: quote.postId,
+      quoteId: quote.quoteId,
+      customerEmail: quote.customerEmail,
+      contractorAccountId: quote.contractorAccountId,
+      laborCents: quote.laborCents,
+      materialsCents: quote.materialsCents,
+      amountCents: quote.amountCents,
+      platformFeeCents: quote.platformFeeCents
+    });
 
     const prefix = 'shiftstack-contractor-' + quote.quoteId;
     const customer = await stripeRequest('/customers', {
@@ -75,6 +124,7 @@ export default async function handler(req, res) {
       application_fee_amount: String(quote.platformFeeCents),
       'transfer_data[destination]': quote.contractorAccountId,
       'metadata[shiftstack_quote_id]': quote.quoteId,
+      'metadata[shiftstack_post_id]': quote.postId,
       'metadata[shiftstack_payment_type]': 'physical_contractor_service',
       'metadata[shiftstack_labor_cents]': String(quote.laborCents),
       'metadata[shiftstack_materials_cents]': String(quote.materialsCents)
@@ -102,7 +152,26 @@ export default async function handler(req, res) {
       auto_advance: 'false'
     }, prefix + '-finalize');
 
-    if (!finalized.hosted_invoice_url) throw new Error('Stripe did not return a hosted payment URL');
+    const destination = typeof finalized.transfer_data?.destination === 'string'
+      ? finalized.transfer_data.destination : finalized.transfer_data?.destination?.id;
+    if (finalized.livemode !== false || finalized.status !== 'open'
+        || finalized.total !== quote.amountCents || finalized.currency !== 'usd'
+        || destination !== quote.contractorAccountId
+        || finalized.application_fee_amount !== quote.platformFeeCents
+        || finalized.metadata?.shiftstack_quote_id !== quote.quoteId
+        || !finalized.hosted_invoice_url) {
+      throw new Error('Stripe invoice did not match the reserved quote');
+    }
+
+    // Do not release the Stripe hosted invoice URL until persistence succeeds.
+    await ledgerRequest('finalize', {
+      quoteId: quote.quoteId,
+      invoiceId: finalized.id,
+      customerId: customer.id,
+      status: finalized.status,
+      totalCents: finalized.total
+    });
+
     return res.status(200).json({
       invoiceId: finalized.id,
       invoiceUrl: finalized.hosted_invoice_url,
@@ -111,11 +180,16 @@ export default async function handler(req, res) {
       laborCents: quote.laborCents,
       materialsCents: quote.materialsCents,
       platformFeeCents: quote.platformFeeCents,
-      status: finalized.status
+      status: finalized.status,
+      sandbox: true,
+      paymentVerified: false
     });
   } catch (err) {
-    // Never log tokens, Stripe keys, email addresses, or request bodies.
-    console.error('Contractor invoice creation failed', err?.name || 'Error');
-    return res.status(502).json({ error: 'Unable to create invoice. Check Stripe dashboard before retrying this quote ID.' });
+    // Do not print secrets, customer emails, request bodies or Stripe responses.
+    console.error('Sandbox invoice creation failed', err?.name || 'Error');
+    if (err instanceof LedgerError) return res.status(err.statusCode).json({ error: err.message });
+    return res.status(502).json({
+      error: 'Invoice not completed. Check the Stripe test dashboard AND ShiftStack ledger before retrying. Do not use a new quote ID until reconciled.'
+    });
   }
 }
