@@ -5,12 +5,16 @@ on:
       - 'index.html'
       - 'shiftstack-backend.js'
       - 'api/shiftstack-backend-config.mjs'
+      - 'api/contractor-invoice.mjs'
+      - 'lib/contractor-invoice.mjs'
+      - 'tests/contractor-invoice.test.mjs'
       - 'tests/marketplace-release.test.mjs'
       - '.github/workflows/marketplace-release.yml'
   push:
     branches:
       - feature/work-marketplace-release-candidate-20261215
       - design/shiftstack-compact-mobile-20261215
+      - feature/shiftstack-marketplace-stripe-integration-20261215
 permissions:
   contents: read
 jobs:
@@ -23,4 +27,6 @@ jobs:
           node-version: '22'
       - run: node --check shiftstack-backend.js
       - run: node --check api/shiftstack-backend-config.mjs
-      - run: node --test tests/marketplace-release.test.mjs
+      - run: node --check api/contractor-invoice.mjs
+      - run: node --check lib/contractor-invoice.mjs
+      - run: node --test tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs
