@@ -222,6 +222,10 @@
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
+  async function listMyConversations() {
+    return rest("work_conversations?select=id,post_id,customer_id,worker_id,created_at,work_posts(title)&order=created_at.desc");
+  }
+
   async function listMessages(conversationId) {
     return rest(
       "work_messages?conversation_id=eq." + encodeURIComponent(conversationId) +
@@ -254,6 +258,7 @@
     listApplicationsForPost,
     decideApplication,
     getConversation,
+    listMyConversations,
     listMessages,
     sendMessage
   };
