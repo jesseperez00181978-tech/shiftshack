@@ -1348,7 +1348,7 @@ body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="
   <div class="work-header">
     <span class="work-kicker">Beta Preview · Albuquerque</span>
     <div class="market-title"><h2>Local Work</h2><button type="button" class="account-trigger" onclick="toggleShiftStackAccount()">&#128100; Account</button></div>
-    <p>Browse local jobs and services. Listings are previews until shared accounts launch.</p>
+    <p>Private beta for signed-in testers. Do not treat demo listings as real offers. Payments are disabled.</p>
   </div>
 <section id="shiftStackAccountPanel" class="account-panel">
   <h2>ShiftStack Account</h2>
@@ -1699,9 +1699,9 @@ async function updateShiftStackAccountUi() {
   if (!liveBackendConfigured) {
     setAccountStatus("The marketplace backend code is installed, but the live database has not been connected yet.", "warn");
   } else if (user) {
-    setAccountStatus("Signed in as " + (user.email || "ShiftStack user") + ". Live marketplace sync is on.", "ok");
+    setAccountStatus("Signed in as " + (user.email || "ShiftStack tester") + ". Private beta sync is on. Payments are disabled.", "ok");
   } else {
-    setAccountStatus("Backend is live. Sign in or create an account to post and respond to real work.");
+    setAccountStatus("Private beta database connected. Sign in to test shared listings. No live payments or public hiring.");
   }
   updateWorkBackendNotice();
 }
@@ -1711,9 +1711,9 @@ function updateWorkBackendNotice() {
   if (!notice) return;
   const user = window.ShiftStackBackend?.currentUser?.();
   if (liveBackendConfigured && user) {
-    notice.textContent = "LIVE marketplace: posts, applications, and profiles sync through your ShiftStack account.";
+    notice.textContent = "PRIVATE BETA: Your posts, applications and profile sync with signed-in testers. NOT a public job marketplace. Payments disabled.";
   } else if (liveBackendConfigured) {
-    notice.textContent = "Live marketplace is available. Sign in with ShiftStack Account to use real shared listings.";
+    notice.textContent = "PRIVATE BETA: Sign in to test cross-device job listings with other testers. No public hiring or payments.";
   } else {
     notice.textContent = "MARKETPLACE PREVIEW ONLY: Posts and responses stay on this device. They are NOT delivered to other users. Payments are disabled.";
   }
@@ -2012,7 +2012,7 @@ async function renderMarketplace() {
       sourcePosts = liveMarketplacePosts;
     } catch (error) {
       const notice = document.getElementById("workBackendNotice");
-      if (notice) notice.textContent = "Live marketplace could not load. Showing local preview instead.";
+      if (notice) notice.textContent = "Private beta data could not load. Showing local-only samples instead; no responses were sent.";
     }
   }
 
@@ -2129,7 +2129,7 @@ async function postMarketplaceWork() {
 
   showWorkView("browse");
   await renderMarketplace();
-  alert(liveBackendConfigured ? "Work posted to the live ShiftStack marketplace." : "Preview post saved on this device ONLY. It is NOT visible to employers or contractors.");
+  alert(liveBackendConfigured ? "Posted to the private ShiftStack beta. Signed-in testers can see it; this is NOT a public job offer." : "Preview post saved on this device ONLY. It is NOT visible to employers or contractors.");
 }
 
 function findMarketplacePost(id) {
@@ -2181,7 +2181,7 @@ async function respondToMarketplaceWork(id) {
         estimateAmount,
         kind: post.payType === "open" ? "estimate" : "application"
       });
-      alert("Response sent through ShiftStack.");
+      alert("Response saved to the private ShiftStack beta. No public hiring or payments are enabled.");
       await renderMyWork();
       return;
     } catch (error) {
