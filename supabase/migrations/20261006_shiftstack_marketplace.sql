@@ -269,7 +269,16 @@ with check (
 );
 
 grant usage on schema public to authenticated;
-grant select, insert, update, delete on public.profiles to authenticated;
+-- Public profiles are writable by their owner only for self-managed fields.
+-- Do not let a contractor self-award ratings or fabricate review counts.
+revoke insert, update, delete on public.profiles from authenticated;
+grant select on public.profiles to authenticated;
+grant insert (id, display_name, role, base_location, travel_radius_miles,
+  availability, work_types, categories, skills, bio)
+  on public.profiles to authenticated;
+grant update (id, display_name, role, base_location, travel_radius_miles,
+  availability, work_types, categories, skills, bio)
+  on public.profiles to authenticated;
 grant select, insert, update, delete on public.work_posts to authenticated;
 grant select, insert, update on public.work_applications to authenticated;
 grant select, insert on public.work_conversations to authenticated;
