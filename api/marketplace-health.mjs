@@ -11,7 +11,7 @@ export default async function handler(req, res) {
     return res.status(404).json({ error: 'Not found' });
   }
 
-  const url = String(process.env.SHIFTSTACK_SUPABASE_URL || '').replace(/\\/+$/, '');
+  const url = String(process.env.SHIFTSTACK_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = String(process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY || '');
   if (!/^https:\/\/[-a-z0-9.]+\.supabase\.co$/i.test(url) || !key) {
     return res.status(503).json({ ready: false, reason: 'missing_config' });
