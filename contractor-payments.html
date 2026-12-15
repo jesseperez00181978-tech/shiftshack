@@ -79,7 +79,56 @@ if (signedIn?.email) {
 let invoiceUrl='';
 const stripeStatus = byId('stripe-setup-status');
 const submitInvoice = byId('submit');
+let stripeVerified = false;
+let noExistingInvoice = false;
 submitInvoice.disabled = true;
+function syncInvoiceButton() {
+  submitInvoice.disabled = !stripeVerified || !noExistingInvoice;
+}
+async function checkExistingInvoice() {
+  const status = byId('status');
+  if (!postId) return;
+  try {
+    const accessToken = await ShiftStackBackend.accessToken();
+    if (!accessToken) {
+      noExistingInvoice = false;
+      syncInvoiceButton();
+      return;
+    }
+    const response = await fetch('/api/contractor-invoice-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
+      body: JSON.stringify({ postId })
+    });
+    const data = await response.json();
+    if (response.status === 404) {
+      noExistingInvoice = true;
+      syncInvoiceButton();
+      return;
+    }
+    noExistingInvoice = false;
+    syncInvoiceButton();
+    if (response.ok && data.sandbox && data.invoiceUrl) {
+      const link = new URL(data.invoiceUrl);
+      if (link.protocol !== 'https:' || link.hostname !== 'invoice.stripe.com')
+        throw new Error('Invoice host verification failed');
+      invoiceUrl = link.href;
+      byId('invoice-link').href = invoiceUrl;
+      byId('invoice-result').classList.remove('hidden');
+      status.className = 'status good';
+      status.textContent = 'Existing Stripe TEST invoice found and verified. Status: ' + data.status +
+        '. No duplicate invoice will be created. Reference: ' + data.invoiceId;
+    } else {
+      status.className = 'status bad';
+      status.textContent = data.error || 'An existing invoice reservation requires review. Do not create another invoice.';
+    }
+  } catch {
+    noExistingInvoice = false;
+    syncInvoiceButton();
+    status.className = 'status bad';
+    status.textContent = 'Could not verify whether an invoice already exists. Creation is disabled to prevent duplicates.';
+  }
+}
 async function verifyStripeSandbox() {
   try {
     const response = await fetch('/api/stripe-sandbox-check', { cache: 'no-store' });
@@ -87,7 +136,8 @@ async function verifyStripeSandbox() {
     if (response.ok && data.status === 'correct_stripe_sandbox_account') {
       stripeStatus.className = 'status good';
       stripeStatus.textContent = 'Stripe test account verified. This is a sandbox-only invoice.';
-      submitInvoice.disabled = false;
+      stripeVerified = true;
+      syncInvoiceButton();
     } else {
       stripeStatus.className = 'status bad';
       stripeStatus.textContent = data.status === 'wrong_stripe_sandbox_account'
@@ -100,6 +150,7 @@ async function verifyStripeSandbox() {
   }
 }
 verifyStripeSandbox();
+checkExistingInvoice();
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 function cents(id){
  const raw=byId(id).value.trim();
@@ -148,8 +199,13 @@ byId('form').addEventListener('submit',async(e)=>{
   byId('invoice-result').classList.remove('hidden');
   status.classList.add('good');status.textContent='SANDBOX invoice created and logged. Await test payment and webhook confirmation. Reference: '+data.invoiceId;
   byId('quote').value='SS-'+crypto.randomUUID();
- }catch(err){status.classList.add('bad');status.textContent=err.message||'Unexpected error';}
- finally{button.disabled=false;}
+  noExistingInvoice = false;
+ }catch(err){
+  status.classList.add('bad');
+  status.textContent=err.message||'Unexpected error';
+  await checkExistingInvoice();
+ }
+ finally{syncInvoiceButton();}
 });
 byId('copy').addEventListener('click',async()=>{
  if(!invoiceUrl)return;
