@@ -179,7 +179,7 @@ async function verifySignature(raw, header, secret) {
 async function webhook(req, conf) {
   const raw = new Uint8Array(await req.arrayBuffer());
   if (raw.length === 0 || raw.length > MAX_BYTES) return failure(413, "Invalid webhook body size");
-  if (!await verifySignature(raw, req.headers.get("stripe-signature"), conf?.stripe_webhook_secret)) {
+  if (!await verifySignature(raw, req.headers.get("stripe-signature"), Deno.env.get("STRIPE_WEBHOOK_SECRET"))) {
     return failure(400, "Invalid Stripe signature");
   }
   let event;
