@@ -211,6 +211,49 @@ async function verifySignature(raw, header, secret) {
   return expectedSignatures.some(sig => equalConstant(sig.toLowerCase(), digest));
 }
 
+const ADJUSTMENT_EVENTS = new Set([
+  "charge.refunded", "refund.created", "refund.updated", "refund.failed",
+  "charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed",
+  "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated"
+]);
+function parseAdjustment(event) {
+  if (event?.livemode !== false || event.account || !ADJUSTMENT_EVENTS.has(event.type)
+      || !/^evt_[A-Za-z0-9]+$/.test(event.id || "") || !Number.isSafeInteger(event.created) || event.created <= 0) return null;
+  const obj = event.data?.object;
+  if (!obj || (obj.livemode != null && obj.livemode !== false) || obj.currency !== "usd") return null;
+  const charge = event.type === "charge.refunded", refund = event.type.startsWith("refund.");
+  const kind = charge ? "charge" : refund ? "refund" : "dispute";
+  const prefix = charge ? "ch_" : refund ? "re_" : "dp_";
+  const pi = typeof obj.payment_intent === "string" ? obj.payment_intent : obj.payment_intent?.id;
+  const amount = charge ? obj.amount_refunded : obj.amount;
+  const status = charge ? (obj.refunded === true ? "refunded" : "partially_refunded") : obj.status;
+  if (obj.object !== kind || !(new RegExp("^" + prefix + "[A-Za-z0-9]+$")).test(obj.id || "")
+      || !/^pi_[A-Za-z0-9]+$/.test(pi || "") || !cents(amount) || amount <= 0
+      || typeof status !== "string" || !/^[a-z_]{1,64}$/.test(status)) return null;
+  return { event_id: event.id, payment_intent_id: pi, event_type: event.type,
+    object_id: obj.id, amount_cents: amount, object_status: status, event_created: event.created };
+}
+async function adjustmentWebhook(event) {
+  // The request has already passed raw-body signature and sandbox checks.
+  const entry = parseAdjustment(event);
+  if (!entry) return failure(400, "Invalid sandbox payment adjustment");
+  const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?stripe_payment_intent_id=eq." +
+    encodeURIComponent(entry.payment_intent_id) + "&select=quote_id,amount_cents,routing_verified_at&limit=2");
+  if (!Array.isArray(rows)) return failure(503, "Adjustment ledger unavailable");
+  if (!rows.length) return reply({ received: true, ignored: true, reason: "not_a_registered_shiftstack_payment" });
+  if (rows.length !== 1 || !rows[0].routing_verified_at || entry.amount_cents > rows[0].amount_cents)
+    return failure(409, "Adjustment does not match a verified ShiftStack invoice");
+  entry.quote_id = rows[0].quote_id;
+  // Append only: a late invoice event cannot erase refund/dispute evidence.
+  // Object state is not inferred from event order. Stripe remains authoritative.
+  const saved = await privileged("/rest/v1/shiftstack_sandbox_payment_adjustment_events?on_conflict=event_id", {
+    method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+    body: JSON.stringify(entry)
+  });
+  if (!Array.isArray(saved)) return failure(503, "Adjustment event not recorded");
+  return reply({ received: true, adjustmentRecorded: true, duplicate: saved.length === 0 });
+}
+
 async function webhook(req, conf) {
   const raw = new Uint8Array(await req.arrayBuffer());
   if (raw.length === 0 || raw.length > MAX_BYTES) return failure(413, "Invalid webhook body size");
@@ -221,6 +264,7 @@ async function webhook(req, conf) {
   try { event = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return failure(400, "Invalid Stripe JSON"); }
   if (event?.livemode !== false || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
+  if (ADJUSTMENT_EVENTS.has(event.type)) return adjustmentWebhook(event);
   if (!ALLOWED_EVENTS.has(event.type)) return reply({ received: true, ignored: true });
   const inv = event.data?.object || {};
   if (inv.object !== "invoice" || !/^in_[A-Za-z0-9]+$/.test(inv.id || "") || inv.livemode !== false) {
