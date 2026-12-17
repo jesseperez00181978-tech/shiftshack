@@ -16,11 +16,21 @@ async function workflow(userId,postId,action,data={}){
  const x=await r.json().catch(()=>({}));if(!r.ok){if(r.status===409&&typeof x.error==='string')throw new WorkflowError(x.error);throw new WorkflowError('Sandbox workflow unavailable.',503)}return x;
 }
 async function stripe(path,params,key){
- const headers={Authorization:'Bearer '+process.env.STRIPE_SECRET_KEY,'Stripe-Version':'2026-11-18.endive'};
+ // Use the sandbox account's configured Stripe API version, as the working invoice endpoint does.
+ const headers={Authorization:'Bearer '+process.env.STRIPE_SECRET_KEY};
  if(key)headers['Idempotency-Key']=key;
  if(params)headers['Content-Type']='application/x-www-form-urlencoded';
  const r=await fetch('https://api.stripe.com/v1'+path,{method:params?'POST':'GET',headers,body:params?new URLSearchParams(params).toString():undefined,cache:'no-store'});
- const x=await r.json().catch(()=>({}));if(!r.ok)throw new WorkflowError('Stripe sandbox request failed. Review setup or resume the existing account; do not create another.',503);return x;
+ const x=await r.json().catch(()=>({}));
+ if(!r.ok){
+  const step=path==='/accounts'?'account creation':path==='/account_links'?'onboarding link creation':path==='/account'?'platform verification':'account verification';
+  const clean=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v)?v:'unknown';
+  const code=clean(x.error?.code||x.error?.type),requestId=clean(r.headers.get('request-id'));
+  // Only sanitized error codes and request identifiers; no account data or credentials.
+  console.warn('Stripe sandbox onboarding failed',JSON.stringify({step,http:r.status,code,requestId}));
+  throw new WorkflowError('Stripe sandbox '+step+' failed (HTTP '+r.status+', '+code+', request '+requestId+'). Your existing reservation is preserved.',503);
+ }
+ return x;
 }
 function accountMatches(a,user,session){return acct(a?.id)&&a.id!==PLATFORM&&a.country==='US'&&a.controller?.is_controller===true&&a.metadata?.shiftstack_worker_id===user&&a.metadata?.shiftstack_onboarding_nonce===session.nonce&&(!session.account||a.id===session.account)}
 function cents(v){if(typeof v!=='string'||!/^(?:0|[1-9]\d{0,3})(?:\.\d{1,2})?$/.test(v))return null;const [d,f='']=v.split('.');return Number(d)*100+Number(f.padEnd(2,'0'))}
