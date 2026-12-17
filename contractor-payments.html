@@ -27,7 +27,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <header><div class="logo">🧰</div><div><h1>ShiftStack Contractor Payments</h1><div class="sub">Separate from ShiftStack Premium and Google Play Billing</div></div></header>
 <section>
 <h2>Private sandbox invoice creator</h2>
-<p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands.</p>
+<p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands. New invoices require a verified contractor account and an operator-approved quote.</p>
 <p class="muted">Secure private beta: this form checks your existing ShiftStack sign-in. Only the account that posted the accepted job can issue its test invoice.</p>
 <div id="account-status" class="status" role="status" aria-live="polite"></div>
 <div id="stripe-setup-status" class="status" role="status" aria-live="polite">Checking Stripe sandbox connection...</div>
@@ -45,7 +45,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <input id="labor" inputmode="decimal" type="text" required pattern="(?:[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="500.00">
 <label for="materials">Approved materials (USD, optional)</label>
 <input id="materials" inputmode="decimal" type="text" pattern="(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="0.00">
-<label for="quote">Unique quote reference</label>
+<label for="quote">Operator-approved quote reference</label><p>Use the exact sandbox quote reference issued after contractor identity and agreed prices have been verified. Do not create your own reference.</p>
 <input id="quote" required minlength="8" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}">
 <div class="amounts"><span>Total invoice <strong id="total">$0.00</strong></span><span>ShiftStack fee <strong id="fee">$0.00</strong> (10% of labor)</span><span>Contractor gross <strong id="net">$0.00</strong>*</span></div>
 <small>* Before Stripe processing fees and any other adjustments. Taxes and fee responsibility must be handled separately.</small>
@@ -65,7 +65,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <script src="/shiftstack-backend.js"></script>
 <script>
 const byId=id=>document.getElementById(id);
-byId('quote').value='SS-'+crypto.randomUUID();
+byId('quote').value='';
 const postId = new URL(location.href).searchParams.get('postId') || '';
 if (/^[0-9a-f-]{36}$/i.test(postId)) byId('postId').value = postId;
 const signedIn = ShiftStackBackend.currentUser();
@@ -198,7 +198,7 @@ byId('form').addEventListener('submit',async(e)=>{
   invoiceUrl=link.href;byId('invoice-link').href=invoiceUrl;
   byId('invoice-result').classList.remove('hidden');
   status.classList.add('good');status.textContent='SANDBOX invoice created and logged. Await test payment and webhook confirmation. Reference: '+data.invoiceId;
-  byId('quote').value='SS-'+crypto.randomUUID();
+  byId('quote').value='';
   noExistingInvoice = false;
  }catch(err){
   status.classList.add('bad');
