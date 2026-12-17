@@ -100,6 +100,9 @@ async function reserve(payload) {
   if (!owner?.email || owner.email.trim().toLowerCase() !== customerEmail.trim().toLowerCase()) {
     return failure(409, "The billing email must match the job owner");
   }
+  const approvals = await privileged("/rest/v1/shiftstack_sandbox_approved_quotes?quote_id=eq." + encodeURIComponent(quoteId) + "&post_id=eq." + encodeURIComponent(postId) + "&active=eq.true&select=service_description");
+  if (!Array.isArray(approvals) || approvals.length !== 1 || typeof payload.serviceDescription !== "string" || approvals[0].service_description !== payload.serviceDescription)
+    return failure(409,"Invoice description must match the exact approved quote");
   const row = {
     quote_id: quoteId,
     post_id: job.id,
@@ -314,9 +317,14 @@ Deno.serve(async req => {
     const conf = await runtime();
     if (!conf) return failure(503, "Sandbox ledger is not configured");
     if (route === "webhook") return webhook(req, conf);
-    if (!["reserve", "lookup", "finalize", "status"].includes(route)) return failure(404, "Route not found");
+    if (!["reserve", "lookup", "finalize", "status", "workflow"].includes(route)) return failure(404, "Route not found");
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
+    if (route === "workflow") {
+      if (!validUUID(payload?.userId) || !validUUID(payload?.postId) || !["begin","bind","verify","propose","approve","status"].includes(payload?.action)) return failure(400,"Invalid workflow request");
+      const result = await privileged("/rest/v1/rpc/shiftstack_sandbox_workflow", {method:"POST",body:JSON.stringify({p_user:payload.userId,p_post:payload.postId,p_action:payload.action,p_data:payload.data||{}})});
+      return result?.error ? failure(409,result.error) : reply(result);
+    }
     if (route === "reserve") return reserve(payload);
     if (route === "lookup") return lookupAssignedJob(payload);
     if (route === "finalize") return finalize(payload);
