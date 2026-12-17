@@ -50,6 +50,28 @@ async function stripe(path) {
   if (!resp.ok) throw new Error('Stripe read request failed');
   return result;
 }
+// Read-only post-payment safety gate. Do not treat a paid invoice as proof
+// that its charge remains intact. Never issue a refund or reverse funds here.
+function assessPaidCharge(pi, charge, row) {
+  const id = value => typeof value === 'string' ? value : value?.id;
+  if (pi.status !== 'succeeded' || pi.amount_received !== row.amountCents ||
+      !/^ch_[A-Za-z0-9]+$/.test(id(pi.latest_charge) || '') ||
+      charge?.id !== id(pi.latest_charge) || charge.livemode !== false ||
+      charge.currency !== 'usd' || charge.amount !== row.amountCents ||
+      id(charge.payment_intent) !== pi.id || charge.status !== 'succeeded' ||
+      charge.paid !== true || charge.captured !== true ||
+      charge.application_fee_amount !== row.platformFeeCents ||
+      !Number.isSafeInteger(charge.amount_refunded) ||
+      charge.amount_refunded < 0 || charge.amount_refunded > charge.amount ||
+      typeof charge.disputed !== 'boolean' || typeof charge.refunded !== 'boolean') {
+    return 'review_required';
+  }
+  if (charge.disputed) return 'disputed';
+  if (charge.refunded || charge.amount_refunded === charge.amount) return 'refunded';
+  if (charge.amount_refunded > 0) return 'partially_refunded';
+  return 'paid_charge_intact';
+}
+
 async function verifyInvoice(invoice, row, email) {
   const url = (() => { try { return new URL(invoice.hosted_invoice_url); } catch { return null; } })();
   if (!invoice || invoice.livemode !== false || invoice.currency !== 'usd'
@@ -76,7 +98,13 @@ async function verifyInvoice(invoice, row, email) {
       || (row.stripePaymentIntentId && row.stripePaymentIntentId !== pi.id)) {
     throw new Error('Existing invoice PaymentIntent does not match recorded contractor fee or destination');
   }
-  return { paymentIntentId: pi.id, hostedUrl: url.href };
+  let chargeState = 'not_paid';
+  if (invoice.status === 'paid') {
+    const chargeId = typeof pi.latest_charge === 'string' ? pi.latest_charge : pi.latest_charge?.id;
+    if (!/^ch_[A-Za-z0-9]+$/.test(chargeId || '')) chargeState = 'review_required';
+    else chargeState = assessPaidCharge(pi, await stripe('/charges/' + encodeURIComponent(chargeId)), row);
+  }
+  return { paymentIntentId: pi.id, hostedUrl: url.href, chargeState };
 }
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -99,6 +127,8 @@ export default async function handler(req, res) {
     }
     const hash = createHash('sha256').update(owner.email).digest('hex');
     if (row.customerEmailHash !== hash) return res.status(403).json({ error: 'Billing account mismatch' });
+    const platform = await stripe('/account');
+    if (platform?.id !== 'acct_1UVdbiIdIRk55qfJ') return res.status(503).json({error:'Incorrect Stripe sandbox account; invoice review unavailable.'});
     let invoice;
     if (row.stripeInvoiceId) {
       invoice = await stripe('/invoices/' + encodeURIComponent(row.stripeInvoiceId));
@@ -117,6 +147,12 @@ export default async function handler(req, res) {
       invoice = matching[0];
     }
     const verified = await verifyInvoice(invoice, row, owner.email);
+    if (invoice.status === 'paid' && verified.chargeState !== 'paid_charge_intact') {
+      return res.status(409).json({
+        sandbox: true, status: verified.chargeState,
+        error: 'Existing invoice requires payment review (' + verified.chargeState + '). Do not issue another invoice or collect payment until reconciled.'
+      });
+    }
     if (row.status === 'creating') {
       if (invoice.status !== 'open') return res.status(409).json({
         error: 'Existing invoice is no longer open; review required before recovery'
@@ -132,6 +168,7 @@ export default async function handler(req, res) {
       sandbox: true, quoteId: row.quoteId, invoiceId: invoice.id,
       invoiceUrl: verified.hostedUrl,
       status: invoice.status,
+      chargeState: verified.chargeState,
       amountCents: row.amountCents,
       paymentVerified: false
     });
