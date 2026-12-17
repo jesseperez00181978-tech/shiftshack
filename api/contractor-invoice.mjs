@@ -171,6 +171,7 @@ export default async function handler(req, res) {
       ownerId: owner.id,
       quoteId: quote.quoteId,
       customerEmail: quote.customerEmail,
+      serviceDescription: quote.serviceDescription,
       contractorAccountId: quote.contractorAccountId,
       laborCents: quote.laborCents,
       materialsCents: quote.materialsCents,
