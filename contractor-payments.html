@@ -27,7 +27,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <header><div class="logo">🧰</div><div><h1>ShiftStack Contractor Payments</h1><div class="sub">Separate from ShiftStack Premium and Google Play Billing</div></div></header>
 <section>
 <h2>Private sandbox invoice creator</h2>
-<p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands. New invoices require a verified contractor account and an operator-approved quote.</p>
+<p>TEST MODE ONLY, for real-world physical service quotes. Select an already assigned ShiftStack Work test job. Stripe-hosted invoices use test payments; no real money changes hands. New invoices require a verified contractor account and a quote explicitly approved by the signed-in job owner.</p>
 <p class="muted">Secure private beta: this form checks your existing ShiftStack sign-in. Only the account that posted the accepted job can issue its test invoice.</p>
 <div id="account-status" class="status" role="status" aria-live="polite"></div>
 <div id="stripe-setup-status" class="status" role="status" aria-live="polite">Checking Stripe sandbox connection...</div>
@@ -36,17 +36,17 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <input id="postId" required readonly title="Open this page from My Work on an assigned job" placeholder="Open from My Work after accepting a contractor">
 <small>To prevent billing the wrong job, open this page from its assigned job card.</small>
 <label for="account">Contractor Stripe Connect account</label>
-<input id="account" required autocomplete="off" placeholder="acct_..." pattern="acct_[a-zA-Z0-9]{8,}">
+<input id="account" readonly required autocomplete="off" placeholder="acct_..." pattern="acct_[a-zA-Z0-9]{8,}">
 <label for="email">Customer email</label>
 <input id="email" type="email" autocomplete="off" required placeholder="customer@example.com">
 <label for="description">Approved physical service</label>
-<textarea id="description" required maxlength="200" minlength="5" placeholder="Lawn maintenance at agreed address on agreed date"></textarea>
+<textarea id="description" readonly required maxlength="200" minlength="5" placeholder="Lawn maintenance at agreed address on agreed date"></textarea>
 <label for="labor">Approved service labor (USD)</label>
-<input id="labor" inputmode="decimal" type="text" required pattern="(?:[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="500.00">
+<input id="labor" readonly inputmode="decimal" type="text" required pattern="(?:[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="500.00">
 <label for="materials">Approved materials (USD, optional)</label>
-<input id="materials" inputmode="decimal" type="text" pattern="(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="0.00">
-<label for="quote">Operator-approved quote reference</label><p>Use the exact sandbox quote reference issued after contractor identity and agreed prices have been verified. Do not create your own reference.</p>
-<input id="quote" required minlength="8" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}">
+<input id="materials" readonly inputmode="decimal" type="text" pattern="(?:0|[1-9][0-9]{0,3})(?:\.[0-9]{1,2})?" placeholder="0.00">
+<label for="quote">Customer-approved quote reference</label><p>Loaded from the approved quote. Payment details are read-only.</p><p><a id="workflow-link" href="/">Review contractor onboarding and quote</a></p>
+<input id="quote" readonly required minlength="8" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}">
 <div class="amounts"><span>Total invoice <strong id="total">$0.00</strong></span><span>ShiftStack fee <strong id="fee">$0.00</strong> (10% of labor)</span><span>Contractor gross <strong id="net">$0.00</strong>*</span></div>
 <small>* Before Stripe processing fees and any other adjustments. Taxes and fee responsibility must be handled separately.</small>
 <button id="submit" type="submit">Create Stripe TEST invoice</button>
@@ -59,7 +59,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 </div>
 </section>
 <section><h2>Important safeguards</h2>
-<p>This tool is for authorized ShiftStack sandbox operators only, not public checkout. Each assigned job can reserve only one test invoice. Check the contractor account ownership manually. Do not enter a live Stripe key or a real customer payment card. Refunds, disputes and transfers require separate review before any public launch.</p>
+<p>This tool is for authorized ShiftStack sandbox operators only, not public checkout. Each assigned job can reserve only one test invoice. Contractor ownership is matched server-side to the verified onboarding record. Do not enter a live Stripe key or a real customer payment card. Refunds, disputes and transfers require separate review before any public launch.</p>
 </section>
 </main>
 <script src="/shiftstack-backend.js"></script>
@@ -81,9 +81,10 @@ const stripeStatus = byId('stripe-setup-status');
 const submitInvoice = byId('submit');
 let stripeVerified = false;
 let noExistingInvoice = false;
+let quoteReady = false;
 submitInvoice.disabled = true;
 function syncInvoiceButton() {
-  submitInvoice.disabled = !stripeVerified || !noExistingInvoice;
+  submitInvoice.disabled = !stripeVerified || !noExistingInvoice || !quoteReady;
 }
 async function checkExistingInvoice() {
   const status = byId('status');
@@ -149,6 +150,22 @@ async function verifyStripeSandbox() {
     stripeStatus.textContent = 'Cannot check Stripe sandbox right now. Do not create an invoice until verified.';
   }
 }
+async function loadApprovedQuote() {
+  quoteReady=false;syncInvoiceButton();
+  byId('workflow-link').href='/contractor-onboarding.html?postId='+encodeURIComponent(postId);
+  try {
+    const token=await ShiftStackBackend.accessToken();
+    if(!token)throw Error('Sign in as the job owner first.');
+    const response=await fetch('/api/contractor-workflow',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({postId,action:'status'})});
+    const data=await response.json();
+    if(!response.ok||data.role!=='owner'||!data.approved||!data.contractorVerified||!data.quote||!/^acct_[A-Za-z0-9]{8,}$/.test(data.account||''))throw Error('Review and approve the contractor’s exact quote before creating a test invoice.');
+    const q=data.quote;
+    byId('account').value=data.account;byId('description').value=q.description;byId('labor').value=(q.labor/100).toFixed(2);byId('materials').value=(q.materials/100).toFixed(2);byId('quote').value=q.id;
+    quoteReady=true;recalc();syncInvoiceButton();
+  } catch(err) {
+    byId('status').textContent=err.message||'Approved quote unavailable.';syncInvoiceButton();
+  }
+}
 verifyStripeSandbox();
 checkExistingInvoice();
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
@@ -170,8 +187,9 @@ function recalc(){
 }
 byId('labor').addEventListener('input',recalc);
 byId('materials').addEventListener('input',recalc);
+loadApprovedQuote();
 byId('form').addEventListener('submit',async(e)=>{
- e.preventDefault();invoiceUrl='';byId('invoice-result').classList.add('hidden');
+ e.preventDefault();if(!quoteReady||!noExistingInvoice||!stripeVerified)return;invoiceUrl='';byId('invoice-result').classList.add('hidden');
  const button=byId('submit'),status=byId('status');button.disabled=true;
  status.className='status';status.textContent='Creating invoice...';
  try {
