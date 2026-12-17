@@ -205,10 +205,46 @@
     );
   }
 
+
+  async function decideApplication(applicationId, decision) {
+    return rest("rpc/shiftstack_decide_application", {
+      method: "POST",
+      body: { p_application_id: applicationId, p_decision: decision }
+    });
+  }
+
+  async function getConversation(postId, workerId) {
+    const rows = await rest(
+      "work_conversations?post_id=eq." + encodeURIComponent(postId) +
+      "&worker_id=eq." + encodeURIComponent(workerId) +
+      "&select=id,post_id,customer_id,worker_id,created_at&limit=1"
+    );
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  async function listMyConversations() {
+    return rest("work_conversations?select=id,post_id,customer_id,worker_id,created_at,work_posts(title)&order=created_at.desc");
+  }
+
+  async function listMessages(conversationId) {
+    return rest(
+      "work_messages?conversation_id=eq." + encodeURIComponent(conversationId) +
+      "&select=id,sender_id,body,created_at&order=created_at.asc&limit=200"
+    );
+  }
+
+  async function sendMessage(conversationId, body) {
+    return rest("rpc/shiftstack_send_message", {
+      method: "POST",
+      body: { p_conversation_id: conversationId, p_body: body }
+    });
+  }
+
   window.ShiftStackBackend = {
     init: loadConfig,
     isConfigured: () => !!config,
     session: readSession,
+    accessToken: async () => (await refreshSessionIfNeeded())?.access_token || null,
     currentUser: () => readSession()?.user || null,
     signup,
     signin,
@@ -220,7 +256,12 @@
     applyToPost,
     listMyApplications,
     listMyPosts,
-    listApplicationsForPost
+    listApplicationsForPost,
+    decideApplication,
+    getConversation,
+    listMyConversations,
+    listMessages,
+    sendMessage
   };
 
   loadConfig().then(() => {

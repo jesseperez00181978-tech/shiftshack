@@ -5,12 +5,26 @@ on:
       - 'index.html'
       - 'shiftstack-backend.js'
       - 'api/shiftstack-backend-config.mjs'
+      - 'api/contractor-invoice.mjs'
+      - 'api/contractor-invoice-status.mjs'
+      - 'api/stripe-sandbox-check.mjs'
+      - 'contractor-payments.html'
+      - 'supabase/functions/**'
+      - 'lib/contractor-invoice.mjs'
+      - 'lib/stripe-webhook.mjs'
+      - 'api/stripe-webhook.mjs'
+      - 'api/marketplace-health.mjs'
+      - 'tests/contractor-invoice.test.mjs'
+      - 'tests/sandbox-invoice-recovery.test.mjs'
+      - 'tests/stripe-webhook.test.mjs'
+      - 'supabase/migrations/**'
       - 'tests/marketplace-release.test.mjs'
       - '.github/workflows/marketplace-release.yml'
   push:
     branches:
       - feature/work-marketplace-release-candidate-20261215
       - design/shiftstack-compact-mobile-20261215
+      - feature/shiftstack-marketplace-stripe-integration-20261215
 permissions:
   contents: read
 jobs:
@@ -23,4 +37,11 @@ jobs:
           node-version: '22'
       - run: node --check shiftstack-backend.js
       - run: node --check api/shiftstack-backend-config.mjs
-      - run: node --test tests/marketplace-release.test.mjs
+      - run: node --check api/contractor-invoice.mjs
+      - run: node --check api/contractor-invoice-status.mjs
+      - run: node --check api/stripe-sandbox-check.mjs
+      - run: node --check lib/contractor-invoice.mjs
+      - run: node --check lib/stripe-webhook.mjs
+      - run: node --check api/stripe-webhook.mjs
+      - run: node --check api/marketplace-health.mjs
+      - run: node --test --test-concurrency=1 tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs tests/stripe-webhook.test.mjs tests/sandbox-invoice-recovery.test.mjs
