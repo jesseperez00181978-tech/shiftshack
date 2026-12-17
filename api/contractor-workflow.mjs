@@ -77,7 +77,7 @@ export default async function handler(req,res){
  return res.status(200).json({ready:true,message:'Stripe sandbox card payments and payouts are active. Quote/payment creation remains paused pending direct-charge migration.'});
  }
  if(action==='check')return res.status(200).json({ready:false,message:'Stripe onboarding is incomplete. Resume onboarding, then check again.'});
- const back=callback(postId);const link=await stripe('/v2/core/account_links',{account:account.id,use_case:{type:'account_onboarding',account_onboarding:{configurations:['merchant'],refresh_url:back,return_url:back}}});
+ const back=callback(postId);const link=await stripe('/v2/core/account_links',{account:account.id,use_case:{type:'account_onboarding',account_onboarding:{refresh_url:back,return_url:back}}});
  if(link.livemode!==false||link.account!==account.id)throw new WorkflowError('Unexpected Stripe sandbox onboarding link.',503);
  let url;try{url=new URL(link.url)}catch{throw new WorkflowError('Invalid onboarding URL.',503)}
  if(url.protocol!=='https:'||!['connect.stripe.com','accounts.stripe.com'].includes(url.hostname)||url.username||url.password)throw new WorkflowError('Invalid onboarding URL.',503);
