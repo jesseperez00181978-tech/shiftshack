@@ -1348,7 +1348,7 @@ body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="
   <div class="work-header">
     <span class="work-kicker">Beta Preview · Albuquerque</span>
     <div class="market-title"><h2>Local Work</h2><button type="button" class="account-trigger" onclick="toggleShiftStackAccount()">&#128100; Account</button></div>
-    <p>Browse local jobs and services. Listings are previews until shared accounts launch.</p>
+    <p>Private beta for signed-in testers. Do not treat demo listings as real offers. Payments are disabled.</p>
   </div>
 <section id="shiftStackAccountPanel" class="account-panel">
   <h2>ShiftStack Account</h2>
@@ -1699,9 +1699,9 @@ async function updateShiftStackAccountUi() {
   if (!liveBackendConfigured) {
     setAccountStatus("The marketplace backend code is installed, but the live database has not been connected yet.", "warn");
   } else if (user) {
-    setAccountStatus("Signed in as " + (user.email || "ShiftStack user") + ". Live marketplace sync is on.", "ok");
+    setAccountStatus("Signed in as " + (user.email || "ShiftStack tester") + ". Private beta sync is on. Payments are disabled.", "ok");
   } else {
-    setAccountStatus("Backend is live. Sign in or create an account to post and respond to real work.");
+    setAccountStatus("Private beta database connected. Sign in to test shared listings. No live payments or public hiring.");
   }
   updateWorkBackendNotice();
 }
@@ -1711,9 +1711,9 @@ function updateWorkBackendNotice() {
   if (!notice) return;
   const user = window.ShiftStackBackend?.currentUser?.();
   if (liveBackendConfigured && user) {
-    notice.textContent = "LIVE marketplace: posts, applications, and profiles sync through your ShiftStack account.";
+    notice.textContent = "PRIVATE BETA: Your posts, applications and profile sync with signed-in testers. NOT a public job marketplace. Payments disabled.";
   } else if (liveBackendConfigured) {
-    notice.textContent = "Live marketplace is available. Sign in with ShiftStack Account to use real shared listings.";
+    notice.textContent = "PRIVATE BETA: Sign in to test cross-device job listings with other testers. No public hiring or payments.";
   } else {
     notice.textContent = "MARKETPLACE PREVIEW ONLY: Posts and responses stay on this device. They are NOT delivered to other users. Payments are disabled.";
   }
@@ -2012,7 +2012,7 @@ async function renderMarketplace() {
       sourcePosts = liveMarketplacePosts;
     } catch (error) {
       const notice = document.getElementById("workBackendNotice");
-      if (notice) notice.textContent = "Live marketplace could not load. Showing local preview instead.";
+      if (notice) notice.textContent = "Private beta data could not load. Showing local-only samples instead; no responses were sent.";
     }
   }
 
@@ -2129,7 +2129,7 @@ async function postMarketplaceWork() {
 
   showWorkView("browse");
   await renderMarketplace();
-  alert(liveBackendConfigured ? "Work posted to the live ShiftStack marketplace." : "Preview post saved on this device ONLY. It is NOT visible to employers or contractors.");
+  alert(liveBackendConfigured ? "Posted to the private ShiftStack beta. Signed-in testers can see it; this is NOT a public job offer." : "Preview post saved on this device ONLY. It is NOT visible to employers or contractors.");
 }
 
 function findMarketplacePost(id) {
@@ -2181,7 +2181,7 @@ async function respondToMarketplaceWork(id) {
         estimateAmount,
         kind: post.payType === "open" ? "estimate" : "application"
       });
-      alert("Response sent through ShiftStack.");
+      alert("Response saved to the private ShiftStack beta. No public hiring or payments are enabled.");
       await renderMyWork();
       return;
     } catch (error) {
@@ -2229,6 +2229,157 @@ function saveMarketplaceJobToTracker(id) {
   alert("Saved to your ShiftStack job tracker.");
 }
 
+
+let activeWorkConversationId = null;
+
+function workActionPanel() {
+  return document.getElementById("workActionPanel");
+}
+
+async function viewReceivedApplications(postId) {
+  const panel = workActionPanel();
+  if (!panel) return;
+  panel.innerHTML = '<div class="work-empty">Loading applicants...</div>';
+  try {
+    const rows = await ShiftStackBackend.listApplicationsForPost(postId);
+    const items = Array.isArray(rows) ? rows : [];
+    const cards = items.map(item => {
+      const worker = item.profiles?.display_name || "ShiftStack worker";
+      const status = String(item.status || "sent");
+      const estimate = item.estimate_amount != null
+        ? '<span class="work-badge pay">Estimate $' + escapeMarketplace(item.estimate_amount) + '</span>'
+        : '';
+      let actions = "";
+      if (status === "sent" || status === "shortlisted") {
+        actions = '<button type="button" class="work-secondary" data-decision="accepted" data-application="' + escapeMarketplace(item.id) + '" data-post="' + escapeMarketplace(postId) + '">Accept Applicant</button> ' +
+          '<button type="button" class="work-secondary" data-decision="rejected" data-application="' + escapeMarketplace(item.id) + '" data-post="' + escapeMarketplace(postId) + '">Decline</button>';
+      } else if (status === "accepted") {
+        actions = '<button type="button" class="work-secondary" data-chat-post="' + escapeMarketplace(postId) + '" data-chat-worker="' + escapeMarketplace(item.worker_id) + '">Message Contractor</button>';
+      }
+      return '<article class="work-card"><h4>' + escapeMarketplace(worker) + '</h4>' +
+        '<div class="work-meta"><span class="work-badge">Status: ' + escapeMarketplace(status) + '</span>' + estimate + '</div>' +
+        '<p>' + escapeMarketplace(item.message || "") + '</p>' + actions + '</article>';
+    }).join("");
+    panel.innerHTML = '<h3 style="color:#00f2fe;margin:18px 0 8px;">Applications Received</h3>' +
+      (cards || '<div class="work-empty">No applications received yet.</div>') +
+      '<p class="tool-help">Private beta only. Accepting assigns the test job. No payments are charged.</p>';
+    panel.onclick = event => {
+      const btn = event.target.closest("button");
+      if (!btn) return;
+      if (btn.dataset.decision) decideWorkApplication(btn.dataset.application, btn.dataset.decision, btn.dataset.post);
+      else if (btn.dataset.chatPost) openWorkConversation(btn.dataset.chatPost, btn.dataset.chatWorker);
+    };
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    panel.innerHTML = '<div class="work-empty">Could not load applications: ' + escapeMarketplace(error.message || "unknown error") + '</div>';
+  }
+}
+
+async function decideWorkApplication(applicationId, decision, postId) {
+  if (!["accepted", "rejected"].includes(decision)) return;
+  const verb = decision === "accepted" ? "accept this applicant and assign the test job" : "decline this applicant";
+  if (!confirm("Are you sure you want to " + verb + "? This updates the shared private beta.")) return;
+  try {
+    await ShiftStackBackend.decideApplication(applicationId, decision);
+    await renderMyWork();
+    await viewReceivedApplications(postId);
+  } catch (error) {
+    alert("Could not update application: " + (error.message || "unknown error"));
+  }
+}
+
+async function showMyWorkMessages() {
+  const panel = workActionPanel();
+  if (!panel) return;
+  panel.innerHTML = '<div class="work-empty">Loading messages...</div>';
+  try {
+    const items = await ShiftStackBackend.listMyConversations();
+    const cards = (items || []).map(c => {
+      const label = c.work_posts?.title || "Assigned job";
+      const otherParty = c.customer_id === ShiftStackBackend.currentUser()?.id ? "Contractor" : "Job owner";
+      return '<article class="work-card"><h4>' + escapeMarketplace(label) + '</h4><p>Private chat with ' +
+        escapeMarketplace(otherParty) + '</p><button type="button" class="work-secondary" data-conversation="' +
+        escapeMarketplace(c.id) + '">Open Messages</button></article>';
+    }).join("");
+    panel.innerHTML = '<h3 style="color:#00f2fe;margin:18px 0 8px;">Job Messages</h3>' +
+      (cards || '<div class="work-empty">Messaging opens once the job owner accepts a contractor.</div>');
+    panel.onclick = event => {
+      const btn = event.target.closest("button[data-conversation]");
+      if (btn) openWorkConversationId(btn.dataset.conversation);
+    };
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    panel.innerHTML = '<div class="work-empty">Could not load conversations: ' + escapeMarketplace(error.message || "unknown error") + '</div>';
+  }
+}
+
+async function openWorkConversation(postId, workerId) {
+  try {
+    const conversation = await ShiftStackBackend.getConversation(postId, workerId);
+    if (!conversation) {
+      alert("Chat is available after the job owner accepts the contractor.");
+      return;
+    }
+    await openWorkConversationId(conversation.id);
+  } catch (error) {
+    alert("Could not open conversation: " + (error.message || "unknown error"));
+  }
+}
+
+async function openWorkConversationId(conversationId) {
+  const panel = workActionPanel();
+  if (!panel) return;
+  activeWorkConversationId = conversationId;
+  panel.innerHTML = '<h3 style="color:#00f2fe;margin:18px 0 8px;">Private Job Messages</h3>' +
+    '<p class="tool-help">Messages are shared only with the owner and accepted contractor. Private beta: payments disabled.</p>' +
+    '<div class="work-card"><div id="workMessageList" aria-live="polite">Loading...</div>' +
+    '<textarea id="workMessageInput" maxlength="3000" rows="3" placeholder="Write a message about the job..." style="width:100%;margin:12px 0;"></textarea>' +
+    '<button type="button" class="work-secondary" data-send-message="yes">Send Message</button> ' +
+    '<button type="button" class="work-secondary" data-refresh-messages="yes">Refresh</button> ' +
+    '<button type="button" class="work-secondary" data-back-inbox="yes">Inbox</button></div>';
+  panel.onclick = event => {
+    const btn = event.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.sendMessage) sendWorkConversationMessage(btn);
+    else if (btn.dataset.refreshMessages) refreshWorkConversation();
+    else if (btn.dataset.backInbox) showMyWorkMessages();
+  };
+  await refreshWorkConversation();
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function refreshWorkConversation() {
+  const target = document.getElementById("workMessageList");
+  if (!target || !activeWorkConversationId) return;
+  try {
+    const items = await ShiftStackBackend.listMessages(activeWorkConversationId);
+    const myId = ShiftStackBackend.currentUser()?.id;
+    target.innerHTML = (items || []).length
+      ? items.map(m => '<p style="border-bottom:1px solid #333;padding:9px 0;"><strong>' +
+          (m.sender_id === myId ? "You" : "Other participant") + ':</strong> ' +
+          escapeMarketplace(m.body || "") + '</p>').join("")
+      : '<p>No messages yet. Send the first message.</p>';
+  } catch (error) {
+    target.textContent = "Could not load messages: " + (error.message || "unknown error");
+  }
+}
+
+async function sendWorkConversationMessage(button) {
+  const input = document.getElementById("workMessageInput");
+  const message = input?.value.trim();
+  if (!message || !activeWorkConversationId) return;
+  button.disabled = true;
+  try {
+    await ShiftStackBackend.sendMessage(activeWorkConversationId, message);
+    input.value = "";
+    await refreshWorkConversation();
+  } catch (error) {
+    alert("Could not send message: " + (error.message || "unknown error"));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function renderMyWork() {
   const target = document.getElementById("workMyContent");
   if (!target) return;
@@ -2251,6 +2402,7 @@ async function renderMyWork() {
                   ${item.estimate_amount != null ? '<span class="work-badge pay">Estimate $' + escapeMarketplace(item.estimate_amount) + '</span>' : ''}
                 </div>
                 <p>${escapeMarketplace(item.message || "")}</p>
+                ${item.status === "accepted" && post.status === "assigned" ? '<button type="button" class="work-secondary" onclick="window.open(\'/contractor-onboarding.html?postId=' + encodeURIComponent(item.post_id) + '\', \'_blank\', \'noopener\')">Contractor Payment Setup</button>' : ''}
               </div>
             `;
           }).join("")
@@ -2268,12 +2420,16 @@ async function renderMyWork() {
                   <span class="work-badge pay">${escapeMarketplace(marketplacePayText(post))}</span>
                 </div>
                 <p>${escapeMarketplace(post.location)} · ${escapeMarketplace(post.category)}</p>
+                <button type="button" class="work-secondary" onclick="viewReceivedApplications('${escapeMarketplace(row.id)}')">View Applicants</button>
+                ${post.status === "assigned" ? '<button type="button" class="work-secondary" onclick="window.open(\'/contractor-onboarding.html?postId=' + encodeURIComponent(row.id) + '\', \'_blank\', \'noopener\')">Review Sandbox Quote / Payment</button>' : ''}
               </div>
             `;
           }).join("")
         : '<div class="work-empty">You have not posted live work yet.</div>';
 
       target.innerHTML = `
+        <button type="button" class="work-secondary" onclick="showMyWorkMessages()">Job Messages</button>
+        <div id="workActionPanel" aria-live="polite"></div>
         <h3 style="color:#00f2fe;margin:4px 0 8px;">My Responses</h3>
         ${responseHtml}
         <h3 style="color:#00f2fe;margin:18px 0 8px;">My Posted Work</h3>
