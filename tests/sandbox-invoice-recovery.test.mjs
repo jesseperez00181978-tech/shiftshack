@@ -38,7 +38,7 @@ const envKeys = [
   'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED','STRIPE_SECRET_KEY',
   'SHIFTSTACK_LEDGER_TOKEN','SHIFTSTACK_SUPABASE_URL','SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY'
 ];
-async function execute({ ledger = row, inv = invoice, pi = paymentIntent } = {}) {
+async function execute({ ledger = row, inv = invoice, pi = paymentIntent, platformId = 'acct_1UVdbiIdIRk55qfJ' } = {}) {
   const saved = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
   const previousFetch = globalThis.fetch;
   const requests = [];
@@ -65,6 +65,7 @@ async function execute({ ledger = row, inv = invoice, pi = paymentIntent } = {})
     if (u.endsWith('/shiftstack-sandbox-payments/finalize')) {
       return response({ recorded: true });
     }
+    if (u === 'https://api.stripe.com/v1/account') return response({ id: platformId });
     if (u.endsWith('/invoices/' + row.stripeInvoiceId)) return response(inv);
     if (u.includes('/invoice_payments?invoice=')) {
       return response({ data: [{ payment: { type: 'payment_intent', payment_intent: row.stripePaymentIntentId } }] });
@@ -119,4 +120,12 @@ test('unfinished ledger recording is repaired without creating another invoice',
   assert.equal(res.code, 200);
   assert.equal(requests.filter(r => r.path.endsWith('/finalize')).length, 1);
   assert.equal(requests.some(r => r.path.includes('/customers') && r.method === 'POST'), false);
+});
+
+test('wrong sandbox account fails closed before invoice retrieval', async () => {
+  const { res, requests } = await execute({ platformId: 'acct_WRONGTEST' });
+  assert.equal(res.code, 503);
+  assert.equal(res.body.invoiceUrl, undefined);
+  assert.equal(requests.some(r => r.path.includes('/invoices/')), false);
+  assert.equal(requests.some(r => r.path.endsWith('/finalize')), false);
 });
