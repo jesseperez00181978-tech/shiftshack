@@ -17,6 +17,7 @@ on:
       - 'tests/contractor-invoice.test.mjs'
       - 'tests/sandbox-invoice-recovery.test.mjs'
       - 'tests/stripe-webhook.test.mjs'
+      - 'tests/sandbox-webhook.test.mjs'
       - 'supabase/migrations/**'
       - 'tests/marketplace-release.test.mjs'
       - '.github/workflows/marketplace-release.yml'
@@ -44,4 +45,4 @@ jobs:
       - run: node --check lib/stripe-webhook.mjs
       - run: node --check api/stripe-webhook.mjs
       - run: node --check api/marketplace-health.mjs
-      - run: node --test --test-concurrency=1 tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs tests/stripe-webhook.test.mjs tests/sandbox-invoice-recovery.test.mjs
+      - run: node --test --test-concurrency=1 tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs tests/stripe-webhook.test.mjs tests/sandbox-webhook.test.mjs tests/sandbox-invoice-recovery.test.mjs

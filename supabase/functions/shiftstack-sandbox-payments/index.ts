@@ -3,6 +3,10 @@
 // or an unauthenticated ledger operation. No production payments.
 const SERVICE = "shiftstack-sandbox-payments";
 const MAX_BYTES = 128 * 1024;
+// Same states as the sandbox invoice status constraint.
+const INVOICE_STATES = new Set([
+  "creating", "open", "payment_failed", "paid", "void", "uncollectible", "review_required"
+]);
 const ALLOWED_EVENTS = new Set([
   "invoice.finalized", "invoice.paid", "invoice.payment_failed",
   "invoice.voided", "invoice.marked_uncollectible"
@@ -266,7 +270,7 @@ async function webhook(req, conf) {
   let event;
   try { event = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return failure(400, "Invalid Stripe JSON"); }
-  if (event?.livemode !== false || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
+  if (event?.livemode !== false || event.account != null || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
   if (ADJUSTMENT_EVENTS.has(event.type)) return adjustmentWebhook(event);
   if (!ALLOWED_EVENTS.has(event.type)) return reply({ received: true, ignored: true });
   const inv = event.data?.object || {};
@@ -300,7 +304,11 @@ async function webhook(req, conf) {
         p_paid_out_of_band: inv.paid_out_of_band === true
       })
     });
-    return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
+    // A successful HTTP response alone does not confirm reconciliation.
+    if (typeof result?.duplicate !== "boolean" || !INVOICE_STATES.has(result.status)) {
+      return failure(503, "Invoice reconciliation not confirmed");
+    }
+    return reply({ received: true, duplicate: result.duplicate, status: result.status });
   } catch {
     // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
     return failure(503, "Invoice event could not be reconciled");
@@ -316,7 +324,7 @@ Deno.serve(async req => {
   try {
     const conf = await runtime();
     if (!conf) return failure(503, "Sandbox ledger is not configured");
-    if (route === "webhook") return webhook(req, conf);
+    if (route === "webhook") return await webhook(req, conf);
     if (!["reserve", "lookup", "finalize", "status", "workflow"].includes(route)) return failure(404, "Route not found");
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
