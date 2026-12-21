@@ -62,7 +62,7 @@ test('direct invoice is scoped, fee excludes materials, duplicate request cannot
 });
 
 test('Connect webhook checks signature, account, settlement, receipt replay and adjustment identity',async t=>{
-  let serve,receipt=false,fee=1000;
+  let serve,receipt=false,fee=1000,disputed=false;
   const secret='whsec_secret',events=new Set();
   const env={SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake',STRIPE_CONNECT_WEBHOOK_SECRET:secret,SHIFTSTACK_STRIPE_TEST_KEY:'sk_test_test'};
   const source=readFileSync('supabase/functions/shiftstack-sandbox-payments/index.ts','utf8');
@@ -75,7 +75,7 @@ test('Connect webhook checks signature, account, settlement, receipt replay and 
     if(url.includes('payment_intents/')){
       assert.equal(opt.headers['Stripe-Account'],account);
       return json({...pi,application_fee_amount:fee,amount_received:15000,status:'succeeded',
-        latest_charge:{payment_intent:pi.id,livemode:false,paid:true,captured:true,currency:'usd',amount:15000,application_fee_amount:1000}});
+        latest_charge:{disputed,refunded:false,amount_refunded:0,status:'succeeded',payment_intent:pi.id,livemode:false,paid:true,captured:true,currency:'usd',amount:15000,application_fee_amount:1000}});
     }
     if(url.includes('apply_invoice_event')){
       const duplicate=receipt;receipt=true;return json({duplicate,status:'paid'});
@@ -98,7 +98,10 @@ test('Connect webhook checks signature, account, settlement, receipt replay and 
   assert.equal((await send({account:'acct_wrong123456'})).status,409);
   assert.equal((await send({livemode:true})).status,400);
   fee=1500;assert.equal((await send()).status,503);assert.equal(receipt,false);
-  fee=1000;assert.equal((await (await send()).json()).duplicate,false);
+  fee=1000;disputed=true;
+  assert.equal((await send()).status,503);assert.equal(receipt,false);
+  disputed=false;
+  assert.equal((await (await send()).json()).duplicate,false);
   assert.equal((await (await send()).json()).duplicate,true);
   for(const [type,object,id] of [['refund.created','refund','re_test'],['charge.dispute.created','dispute','dp_test']]){
     const e={type,id:'evt_'+object,data:{object:{object,id,payment_intent:pi.id,amount:5000,currency:'usd',status:'pending'}}};

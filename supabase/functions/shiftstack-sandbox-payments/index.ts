@@ -281,7 +281,8 @@ async function verifySettlement(row, inv) {
     && (row.charge_model === "direct" ? pi.transfer_data == null :
       pi.transfer_data?.destination === row.contractor_account_id)
     && ch?.payment_intent === pi.id && ch.livemode === false && ch.paid === true
-    && ch.captured === true && ch.amount === pi.amount && ch.currency === "usd"
+    && ch.status === "succeeded" && ch.refunded === false && ch.amount_refunded === 0
+    && ch.disputed === false && ch.captured === true && ch.amount === pi.amount && ch.currency === "usd"
     && ch.application_fee_amount === row.platform_fee_cents;
 }
 

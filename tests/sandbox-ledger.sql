@@ -1,3 +1,12 @@
+do $grants$
+begin
+ assert not has_table_privilege('anon','public.shiftstack_sandbox_invoices','select');
+ assert not has_table_privilege('authenticated','public.shiftstack_sandbox_invoices','insert');
+ assert not has_table_privilege('authenticated','public.shiftstack_sandbox_payment_adjustment_events','update');
+ assert not has_function_privilege('anon','public.shiftstack_decide_application(uuid,text)','execute');
+ assert has_function_privilege('authenticated','public.shiftstack_decide_application(uuid,text)','execute');
+ assert not has_function_privilege('authenticated','public.shiftstack_sandbox_workflow(uuid,uuid,text,jsonb)','execute');
+end $grants$;
 do $test$
 declare
  owner_id uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); job uuid:=gen_random_uuid();
@@ -26,6 +35,10 @@ begin
  assert result->>'approved'='true';
  insert into public.shiftstack_sandbox_invoices(quote_id,post_id,assigned_worker_id,contractor_account_id,customer_email_hash,labor_cents,materials_cents,amount_cents,platform_fee_cents,charge_model)
  values(q,job,worker,acct,repeat('a',64),10000,5000,15000,1000,'direct');
+ begin
+   update public.shiftstack_sandbox_invoices set platform_fee_cents=1500;
+   raise exception 'materials commission accepted';
+ exception when check_violation then null; end;
  begin
    insert into public.shiftstack_sandbox_invoices select * from public.shiftstack_sandbox_invoices;
    raise exception 'duplicate invoice accepted';
