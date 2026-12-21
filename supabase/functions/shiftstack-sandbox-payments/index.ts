@@ -125,6 +125,14 @@ async function reserve(payload) {
   return reply({ reserved: true, quoteId, postId: job.id });
 }
 
+async function adjustmentReview(row) {
+  const entries = await privileged("/rest/v1/shiftstack_sandbox_payment_adjustment_events?quote_id=eq." +
+    encodeURIComponent(row.quote_id) + "&select=event_id&limit=1");
+  if (!Array.isArray(entries)) throw new Error("Adjustment lookup unavailable");
+  // Evidence is append-only. Never infer net settlement from delivery order.
+  return entries.length > 0 || row.status === "review_required";
+}
+
 async function lookupAssignedJob(payload) {
   const { postId, ownerId } = payload || {};
   if (!validUUID(postId) || !validUUID(ownerId)) return failure(400, "Invalid job identifier");
@@ -139,7 +147,7 @@ async function lookupAssignedJob(payload) {
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return failure(404, "No invoice reservation for this job");
   return reply({
-    quoteId: row.quote_id, postId: row.post_id,
+    reviewRequired: await adjustmentReview(row), quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, stripePaymentIntentId: row.stripe_payment_intent_id,
     stripeCustomerId: row.stripe_customer_id, status: row.status,
     amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
@@ -192,7 +200,7 @@ async function statusQuote(payload) {
     "&select=quote_id,post_id,stripe_invoice_id,status,amount_cents,platform_fee_cents,last_event_id,updated_at");
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return failure(404, "Quote not found");
-  return reply({ quoteId: row.quote_id, postId: row.post_id,
+  return reply({ reviewRequired: await adjustmentReview(row), quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, status: row.status,
     amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
     lastEventId: row.last_event_id, updatedAt: row.updated_at });
@@ -243,7 +251,7 @@ async function adjustmentWebhook(event) {
   const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?stripe_payment_intent_id=eq." +
     encodeURIComponent(entry.payment_intent_id) + "&select=quote_id,amount_cents,routing_verified_at&limit=2");
   if (!Array.isArray(rows)) return failure(503, "Adjustment ledger unavailable");
-  if (!rows.length) return reply({ received: true, ignored: true, reason: "not_a_registered_shiftstack_payment" });
+  if (!rows.length) return failure(503, "Payment routing not yet registered");
   if (rows.length !== 1 || !rows[0].routing_verified_at || entry.amount_cents > rows[0].amount_cents)
     return failure(409, "Adjustment does not match a verified ShiftStack invoice");
   entry.quote_id = rows[0].quote_id;
@@ -266,7 +274,7 @@ async function webhook(req, conf) {
   let event;
   try { event = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return failure(400, "Invalid Stripe JSON"); }
-  if (event?.livemode !== false || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
+  if (event?.livemode !== false || event.account || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
   if (ADJUSTMENT_EVENTS.has(event.type)) return adjustmentWebhook(event);
   if (!ALLOWED_EVENTS.has(event.type)) return reply({ received: true, ignored: true });
   const inv = event.data?.object || {};
@@ -300,7 +308,11 @@ async function webhook(req, conf) {
         p_paid_out_of_band: inv.paid_out_of_band === true
       })
     });
-    return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
+    if (typeof result?.duplicate !== "boolean" ||
+        !["creating","open","paid","payment_failed","void","uncollectible","review_required"].includes(result.status)) {
+      return failure(503, "Missing invoice ledger confirmation");
+    }
+    return reply({ received: true, duplicate: result.duplicate, status: result.status });
   } catch {
     // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
     return failure(503, "Invoice event could not be reconciled");
@@ -316,7 +328,7 @@ Deno.serve(async req => {
   try {
     const conf = await runtime();
     if (!conf) return failure(503, "Sandbox ledger is not configured");
-    if (route === "webhook") return webhook(req, conf);
+    if (route === "webhook") return await webhook(req, conf);
     if (!["reserve", "lookup", "finalize", "status", "workflow"].includes(route)) return failure(404, "Route not found");
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
@@ -326,9 +338,9 @@ Deno.serve(async req => {
       return result?.error ? failure(409,result.error) : reply(result);
     }
     if (route === "reserve") return reserve(payload);
-    if (route === "lookup") return lookupAssignedJob(payload);
+    if (route === "lookup") return await lookupAssignedJob(payload);
     if (route === "finalize") return finalize(payload);
-    return statusQuote(payload);
+    return await statusQuote(payload);
   } catch {
     // No secrets, request payloads, or customer email addresses in logs.
     return failure(503, "Sandbox invoice service unavailable");
