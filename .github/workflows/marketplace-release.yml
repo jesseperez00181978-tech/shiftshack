@@ -14,6 +14,9 @@ on:
       - 'lib/stripe-webhook.mjs'
       - 'api/stripe-webhook.mjs'
       - 'api/marketplace-health.mjs'
+      - 'api/contractor-workflow.mjs'
+      - 'api/play-premium-test.mjs'
+      - 'tests/**'
       - 'tests/contractor-invoice.test.mjs'
       - 'tests/sandbox-invoice-recovery.test.mjs'
       - 'tests/stripe-webhook.test.mjs'
@@ -44,4 +47,8 @@ jobs:
       - run: node --check lib/stripe-webhook.mjs
       - run: node --check api/stripe-webhook.mjs
       - run: node --check api/marketplace-health.mjs
-      - run: node --test --test-concurrency=1 tests/marketplace-release.test.mjs tests/contractor-invoice.test.mjs tests/stripe-webhook.test.mjs tests/sandbox-invoice-recovery.test.mjs
+      - run: node --check api/contractor-workflow.mjs
+      - run: node --check api/play-premium-test.mjs
+      - run: node --test --test-concurrency=1 tests/*.test.mjs
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.3
+      - run: node tests/ledger-postgres.mjs
