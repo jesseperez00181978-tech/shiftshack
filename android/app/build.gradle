@@ -57,8 +57,8 @@ android {
         applicationId "com.jesseperez.shiftstack"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 7
-        versionName "1.0.7"
+        versionCode 8
+        versionName "1.0.8"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
