@@ -127,6 +127,10 @@ export default async function handler(req, res) {
     }
     const hash = createHash('sha256').update(owner.email).digest('hex');
     if (row.customerEmailHash !== hash) return res.status(403).json({ error: 'Billing account mismatch' });
+    if (row.reviewRequired || row.status === 'review_required') {
+      return res.status(409).json({ sandbox: true, status: 'review_required',
+        error: 'Payment requires review. Do not collect again. Check refunds, disputes and transfer reversals in Stripe.' });
+    }
     const platform = await stripe('/account');
     if (platform?.id !== 'acct_1UVdbiIdIRk55qfJ') return res.status(503).json({error:'Incorrect Stripe sandbox account; invoice review unavailable.'});
     let invoice;
