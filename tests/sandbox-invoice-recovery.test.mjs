@@ -129,3 +129,9 @@ test('wrong sandbox account fails closed before invoice retrieval', async () => 
   assert.equal(requests.some(r => r.path.includes('/invoices/')), false);
   assert.equal(requests.some(r => r.path.endsWith('/finalize')), false);
 });
+test('adjustment evidence prevents releasing a second payment link', async () => {
+  const { res, requests } = await execute({ledger:{...row,reviewRequired:true}});
+  assert.equal(res.code,409);
+  assert.equal(res.body.invoiceUrl,undefined);
+  assert.equal(requests.some(r=>r.path.startsWith('https://api.stripe.com')),false);
+});
