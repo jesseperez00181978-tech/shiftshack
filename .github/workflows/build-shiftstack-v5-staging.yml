@@ -1,6 +1,9 @@
 name: Build ShiftStack v7 packaging AAB (unsigned)
 
 on:
+  pull_request:
+    branches: ['release/shiftstack-android-v5-staging']
+    paths: ['android/**', '.github/workflows/build-shiftstack-v5-staging.yml']
   push:
     branches:
       - release/shiftstack-android-v7-packaging-check
