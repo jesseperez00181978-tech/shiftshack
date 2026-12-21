@@ -50,8 +50,8 @@ export default async function handler(req,res){
  let input;try{input=typeof req.body==='string'?JSON.parse(req.body):req.body}catch{return res.status(400).json({error:'Invalid JSON'})}
  if(!input||JSON.stringify(input).length>8192||!uuid(input.postId)||!['status','start','check','propose','approve'].includes(input.action))return res.status(400).json({error:'Invalid workflow request'});
  const {postId,action}=input;const status=await workflow(user,postId,'status');
- if(action==='status')return res.status(200).json({...status,directChargeMigration:true});
- if(action==='approve'||action==='propose')return res.status(409).json({error:'Quote and invoice creation are paused while direct-charge reconciliation is migrated.'});
+ if(action==='status')return res.status(200).json({...status,directChargeMigration:process.env.SHIFTSTACK_DIRECT_SANDBOX!=='true'});
+ if(process.env.SHIFTSTACK_DIRECT_SANDBOX!=='true' && (action==='approve'||action==='propose'))return res.status(409).json({error:'Quote and invoice creation are paused while direct-charge reconciliation is migrated.'});
  if(action==='approve'){if(status.role!=='owner'||!status.quote||input.quoteId!==status.quote.id)return res.status(403).json({error:'Only the job owner may approve the displayed quote.'});return res.status(200).json(await workflow(user,postId,'approve',{quoteId:input.quoteId}))}
  if(status.role!=='worker')return res.status(403).json({error:'Only the assigned contractor may perform this action.'});
  if(action==='propose'){
@@ -73,7 +73,11 @@ export default async function handler(req,res){
  }
  if(!accountMatches(account,user,session))throw new WorkflowError('Stripe account does not belong to this onboarding reservation.');
  if(merchantReady(account)){
- // Intentionally do not grant legacy destination-charge eligibility.
+ if(process.env.SHIFTSTACK_DIRECT_SANDBOX==='true'){
+   const result=await workflow(user,postId,'verify',{account:account.id});
+   if(result.verified!==true)throw new WorkflowError('Account verification requires review.');
+   return res.status(200).json({ready:true,message:'Sandbox account verified. You can submit a quote.'});
+ }
  return res.status(200).json({ready:true,message:'Stripe sandbox card payments and payouts are active. Quote/payment creation remains paused pending direct-charge migration.'});
  }
  if(action==='check')return res.status(200).json({ready:false,message:'Stripe onboarding is incomplete. Resume onboarding, then check again.'});

@@ -21,7 +21,7 @@ async function ownerFromSession(header) {
   });
   if (!resp.ok) return null;
   const person = await resp.json().catch(() => null);
-  if (!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(person?.id || '') || typeof person?.email !== 'string') return null;
+  if (!person?.email_confirmed_at || person.is_anonymous || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(person?.id || '') || typeof person?.email !== 'string') return null;
   return { id: person.id, email: person.email.trim().toLowerCase() };
 }
 async function ledger(action, body) {
@@ -42,9 +42,9 @@ async function ledger(action, body) {
   }
   return result;
 }
-async function stripe(path) {
+async function readStripe(path, account) {
   const resp = await fetch('https://api.stripe.com/v1' + path, {
-    headers: { Authorization: 'Bearer ' + process.env.STRIPE_SECRET_KEY }, cache: 'no-store'
+    headers: { Authorization: 'Bearer ' + process.env.STRIPE_SECRET_KEY, ...(account ? {'Stripe-Account':account} : {}) }, cache: 'no-store'
   });
   const result = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error('Stripe read request failed');
@@ -72,7 +72,7 @@ function assessPaidCharge(pi, charge, row) {
   return 'paid_charge_intact';
 }
 
-async function verifyInvoice(invoice, row, email) {
+async function verifyInvoice(invoice, row, email, stripe) {
   const url = (() => { try { return new URL(invoice.hosted_invoice_url); } catch { return null; } })();
   if (!invoice || invoice.livemode !== false || invoice.currency !== 'usd'
       || !['open','paid'].includes(invoice.status)
@@ -88,13 +88,13 @@ async function verifyInvoice(invoice, row, email) {
   const payments = await stripe('/invoice_payments?invoice=' + encodeURIComponent(invoice.id) + '&limit=10');
   const paymentIds = (payments.data || []).filter(p => p.payment?.type === 'payment_intent'
     && /^pi_[A-Za-z0-9]+$/.test(p.payment?.payment_intent || '')).map(p => p.payment.payment_intent);
-  if (paymentIds.length !== 1) throw new Error('Invoice PaymentIntent could not be uniquely identified');
+  if (payments.has_more || payments.data?.length !== 1 || paymentIds.length !== 1) throw new Error('Invoice PaymentIntent could not be uniquely identified');
   const pi = await stripe('/payment_intents/' + encodeURIComponent(paymentIds[0]));
   const destination = typeof pi.transfer_data?.destination === 'string'
     ? pi.transfer_data.destination : pi.transfer_data?.destination?.id;
   if (pi.livemode !== false || pi.currency !== 'usd' || pi.amount !== row.amountCents
       || pi.application_fee_amount !== row.platformFeeCents
-      || destination !== row.contractorAccountId || pi.customer !== invoice.customer
+      || pi.id !== paymentIds[0] || (row.chargeModel === "direct" ? pi.transfer_data != null : destination !== row.contractorAccountId) || pi.customer !== invoice.customer
       || (row.stripePaymentIntentId && row.stripePaymentIntentId !== pi.id)) {
     throw new Error('Existing invoice PaymentIntent does not match recorded contractor fee or destination');
   }
@@ -127,7 +127,10 @@ export default async function handler(req, res) {
     }
     const hash = createHash('sha256').update(owner.email).digest('hex');
     if (row.customerEmailHash !== hash) return res.status(403).json({ error: 'Billing account mismatch' });
-    const platform = await stripe('/account');
+    if (!['creating','open','paid','payment_failed'].includes(row.status) || !['destination','direct'].includes(row.chargeModel))
+      return res.status(409).json({error:'Payment review required. Do not collect again.'});
+    const stripe = path => readStripe(path, row.chargeModel === 'direct' ? row.contractorAccountId : null);
+    const platform = await readStripe('/account');
     if (platform?.id !== 'acct_1UVdbiIdIRk55qfJ') return res.status(503).json({error:'Incorrect Stripe sandbox account; invoice review unavailable.'});
     let invoice;
     if (row.stripeInvoiceId) {
@@ -138,7 +141,7 @@ export default async function handler(req, res) {
       const recent = await stripe('/invoices?limit=100');
       const matching = (recent.data || []).filter(i => i.metadata?.shiftstack_quote_id === row.quoteId
         && i.metadata?.shiftstack_post_id === row.postId && i.livemode === false);
-      if (matching.length !== 1) {
+      if (recent.has_more || matching.length !== 1) {
         return res.status(409).json({
           error: matching.length ? 'Multiple invoices found; sandbox operator review required'
             : 'An invoice reservation exists but no Stripe invoice was found; operator review required'
@@ -146,7 +149,8 @@ export default async function handler(req, res) {
       }
       invoice = matching[0];
     }
-    const verified = await verifyInvoice(invoice, row, owner.email);
+    if (row.status === 'paid' && invoice.status !== 'paid') return res.status(409).json({error:'Payment status mismatch'});
+    const verified = await verifyInvoice(invoice, row, owner.email, stripe);
     if (invoice.status === 'paid' && verified.chargeState !== 'paid_charge_intact') {
       return res.status(409).json({
         sandbox: true, status: verified.chargeState,
@@ -157,12 +161,13 @@ export default async function handler(req, res) {
       if (invoice.status !== 'open') return res.status(409).json({
         error: 'Existing invoice is no longer open; review required before recovery'
       });
-      await ledger('finalize', {
+      const saved = await ledger('finalize', {
         quoteId: row.quoteId, invoiceId: invoice.id, customerId: invoice.customer,
         paymentIntentId: verified.paymentIntentId,
         contractorAccountId: row.contractorAccountId, platformFeeCents: row.platformFeeCents,
         status: invoice.status, totalCents: invoice.total
       });
+      if (saved.recorded !== true) throw new Error('Missing ledger confirmation');
     }
     return res.status(200).json({
       sandbox: true, quoteId: row.quoteId, invoiceId: invoice.id,

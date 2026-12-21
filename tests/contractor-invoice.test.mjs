@@ -58,7 +58,7 @@ test('invoice endpoint rejects unsafe environments and invalid requests without 
       authCalls++;
       return { ok: true, json: async () => ({
         id: '11111111-1111-4111-8111-111111111111',
-        email: 'customer@example.com'
+        email_confirmed_at: '2026-01-01', email: 'customer@example.com'
       }) };
     }
     stripeCalls++;

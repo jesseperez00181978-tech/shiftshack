@@ -8,7 +8,7 @@ const ownerId = '22222222-2222-4222-8222-222222222222';
 const email = 'owner@example.com';
 const quoteId = 'SS-INVOICE-RECOVERY-TEST';
 const row = {
-  quoteId, postId, status: 'open',
+  chargeModel: 'destination', quoteId, postId, status: 'open',
   stripeInvoiceId: 'in_SANDBOXTEST123', stripePaymentIntentId: 'pi_SANDBOXTEST123',
   amountCents: 9500, platformFeeCents: 950,
   contractorAccountId: 'acct_SANDBOXTEST123',
@@ -58,7 +58,7 @@ async function execute({ ledger = row, inv = invoice, pi = paymentIntent, platfo
     const response = (data, status = 200) => ({
       ok: status < 300, status, json: async () => data
     });
-    if (u.endsWith('/auth/v1/user')) return response({ id: ownerId, email });
+    if (u.endsWith('/auth/v1/user')) return response({ id: ownerId, email_confirmed_at: "2026-01-01", email });
     if (u.endsWith('/shiftstack-sandbox-payments/lookup')) {
       return ledger ? response(ledger) : response({ error: 'not found' }, 404);
     }

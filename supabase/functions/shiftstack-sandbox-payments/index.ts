@@ -73,7 +73,8 @@ function account(value) { return typeof value === "string" && /^acct_[A-Za-z0-9]
 async function reserve(payload) {
   // Payment issuance is unavailable until Stripe's signing secret is installed.
   // Never create an invoice whose events cannot be authenticated and recorded.
-  if (!/^whsec_[a-zA-Z0-9]+$/.test(Deno.env.get("STRIPE_WEBHOOK_SECRET") || "")) {
+  if (payload?.chargeModel !== "direct" || !Deno.env.get("SHIFTSTACK_STRIPE_TEST_KEY")?.startsWith("sk_test_")
+      || !/^whsec_[a-zA-Z0-9]+$/.test(Deno.env.get("STRIPE_CONNECT_WEBHOOK_SECRET") || "")) {
     return failure(503, "Configure the Stripe sandbox webhook signing secret first");
   }
   const { postId, ownerId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
@@ -104,7 +105,7 @@ async function reserve(payload) {
   if (!Array.isArray(approvals) || approvals.length !== 1 || typeof payload.serviceDescription !== "string" || approvals[0].service_description !== payload.serviceDescription)
     return failure(409,"Invoice description must match the exact approved quote");
   const row = {
-    quote_id: quoteId,
+    charge_model: "direct", quote_id: quoteId,
     post_id: job.id,
     assigned_worker_id: job.assigned_worker_id,
     contractor_account_id: contractorAccountId,
@@ -122,7 +123,7 @@ async function reserve(payload) {
     if (err.httpStatus === 409) return failure(409, "Quote or job already reserved. Check the payment ledger before retrying.");
     throw err;
   }
-  return reply({ reserved: true, quoteId, postId: job.id });
+  return reply({ reserved: true, chargeModel: "direct", quoteId, postId: job.id });
 }
 
 async function lookupAssignedJob(payload) {
@@ -135,11 +136,11 @@ async function lookupAssignedJob(payload) {
   }
   const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?post_id=eq." +
     encodeURIComponent(postId) +
-    "&select=quote_id,post_id,stripe_invoice_id,stripe_payment_intent_id,stripe_customer_id,status,amount_cents,platform_fee_cents,contractor_account_id,customer_email_hash");
+    "&select=charge_model,quote_id,post_id,stripe_invoice_id,stripe_payment_intent_id,stripe_customer_id,status,amount_cents,platform_fee_cents,contractor_account_id,customer_email_hash");
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return failure(404, "No invoice reservation for this job");
   return reply({
-    quoteId: row.quote_id, postId: row.post_id,
+    chargeModel: row.charge_model, quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, stripePaymentIntentId: row.stripe_payment_intent_id,
     stripeCustomerId: row.stripe_customer_id, status: row.status,
     amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
@@ -220,7 +221,7 @@ const ADJUSTMENT_EVENTS = new Set([
   "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated"
 ]);
 function parseAdjustment(event) {
-  if (event?.livemode !== false || event.account || !ADJUSTMENT_EVENTS.has(event.type)
+  if (event?.livemode !== false || !ADJUSTMENT_EVENTS.has(event.type)
       || !/^evt_[A-Za-z0-9]+$/.test(event.id || "") || !Number.isSafeInteger(event.created) || event.created <= 0) return null;
   const obj = event.data?.object;
   if (!obj || (obj.livemode != null && obj.livemode !== false) || obj.currency !== "usd") return null;
@@ -241,10 +242,10 @@ async function adjustmentWebhook(event) {
   const entry = parseAdjustment(event);
   if (!entry) return failure(400, "Invalid sandbox payment adjustment");
   const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?stripe_payment_intent_id=eq." +
-    encodeURIComponent(entry.payment_intent_id) + "&select=quote_id,amount_cents,routing_verified_at&limit=2");
+    encodeURIComponent(entry.payment_intent_id) + "&select=charge_model,contractor_account_id,quote_id,amount_cents,routing_verified_at&limit=2");
   if (!Array.isArray(rows)) return failure(503, "Adjustment ledger unavailable");
-  if (!rows.length) return reply({ received: true, ignored: true, reason: "not_a_registered_shiftstack_payment" });
-  if (rows.length !== 1 || !rows[0].routing_verified_at || entry.amount_cents > rows[0].amount_cents)
+  if (!rows.length) return failure(503, "Payment routing not registered yet");
+  if (rows.length !== 1 || !matchesScope(rows[0],event) || !rows[0].routing_verified_at || entry.amount_cents > rows[0].amount_cents)
     return failure(409, "Adjustment does not match a verified ShiftStack invoice");
   entry.quote_id = rows[0].quote_id;
   // Append only: a late invoice event cannot erase refund/dispute evidence.
@@ -257,17 +258,45 @@ async function adjustmentWebhook(event) {
   return reply({ received: true, adjustmentRecorded: true, duplicate: saved.length === 0 });
 }
 
-async function webhook(req, conf) {
+function matchesScope(row, event) {
+  return row.charge_model === "direct"
+    ? account(event.account) && row.contractor_account_id === event.account
+    : row.charge_model === "destination" && !event.account;
+}
+
+async function verifySettlement(row, inv) {
+  const key = Deno.env.get("SHIFTSTACK_STRIPE_TEST_KEY");
+  if (!key?.startsWith("sk_test_") || !/^pi_[A-Za-z0-9]+$/.test(row.stripe_payment_intent_id)) return false;
+  const headers = {Authorization: "Bearer " + key};
+  if (row.charge_model === "direct") headers["Stripe-Account"] = row.contractor_account_id;
+  const response = await fetch("https://api.stripe.com/v1/payment_intents/" +
+    row.stripe_payment_intent_id + "?expand[]=latest_charge", {headers, redirect:"error"});
+  if (!response.ok) return false;
+  const pi = await response.json(), ch = pi.latest_charge;
+  return pi.livemode === false && pi.id === row.stripe_payment_intent_id
+    && pi.customer === inv.customer && pi.customer === row.stripe_customer_id
+    && pi.status === "succeeded" && pi.currency === "usd"
+    && pi.amount === row.amount_cents && pi.amount_received === pi.amount
+    && pi.application_fee_amount === row.platform_fee_cents
+    && (row.charge_model === "direct" ? pi.transfer_data == null :
+      pi.transfer_data?.destination === row.contractor_account_id)
+    && ch?.payment_intent === pi.id && ch.livemode === false && ch.paid === true
+    && ch.captured === true && ch.amount === pi.amount && ch.currency === "usd"
+    && ch.application_fee_amount === row.platform_fee_cents;
+}
+
+async function webhook(req, connect) {
   const raw = new Uint8Array(await req.arrayBuffer());
   if (raw.length === 0 || raw.length > MAX_BYTES) return failure(413, "Invalid webhook body size");
-  if (!await verifySignature(raw, req.headers.get("stripe-signature"), Deno.env.get("STRIPE_WEBHOOK_SECRET"))) {
+  if (!await verifySignature(raw, req.headers.get("stripe-signature"), Deno.env.get(connect ? "STRIPE_CONNECT_WEBHOOK_SECRET" : "STRIPE_WEBHOOK_SECRET"))) {
     return failure(400, "Invalid Stripe signature");
   }
   let event;
   try { event = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return failure(400, "Invalid Stripe JSON"); }
   if (event?.livemode !== false || !/^evt_[A-Za-z0-9]+$/.test(event?.id || "")) return failure(400, "Sandbox event required");
-  if (ADJUSTMENT_EVENTS.has(event.type)) return adjustmentWebhook(event);
+  if (connect ? !account(event.account) : event.account != null) return failure(400, "Wrong event scope");
+  if (ADJUSTMENT_EVENTS.has(event.type)) return await adjustmentWebhook(event);
   if (!ALLOWED_EVENTS.has(event.type)) return reply({ received: true, ignored: true });
   const inv = event.data?.object || {};
   if (inv.object !== "invoice" || !/^in_[A-Za-z0-9]+$/.test(inv.id || "") || inv.livemode !== false) {
@@ -289,6 +318,15 @@ async function webhook(req, conf) {
     return failure(400, "Invalid invoice monetary fields");
   }
   try {
+    const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?stripe_invoice_id=eq." +
+      inv.id + "&select=charge_model,contractor_account_id,stripe_customer_id,stripe_payment_intent_id,post_id,quote_id,amount_cents,platform_fee_cents");
+    if (rows?.length !== 1) return failure(503,"Invoice routing pending");
+    const row = rows[0];
+    if (!matchesScope(row,event) || row.quote_id !== metadata.shiftstack_quote_id
+        || row.post_id !== metadata.shiftstack_post_id || row.stripe_customer_id !== inv.customer)
+      return failure(409,"Invoice scope mismatch");
+    if (event.type === "invoice.paid" && !await verifySettlement(row, inv))
+      return failure(503,"Settlement unverified");
     const result = await privileged("/rest/v1/rpc/shiftstack_apply_invoice_event", {
       method: "POST", body: JSON.stringify({
         p_event_id: event.id, p_quote_id: metadata.shiftstack_quote_id,
@@ -300,6 +338,7 @@ async function webhook(req, conf) {
         p_paid_out_of_band: inv.paid_out_of_band === true
       })
     });
+    if (typeof result?.duplicate !== "boolean" || !result.status) return failure(503,"Missing receipt");
     return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
   } catch {
     // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
@@ -316,7 +355,7 @@ Deno.serve(async req => {
   try {
     const conf = await runtime();
     if (!conf) return failure(503, "Sandbox ledger is not configured");
-    if (route === "webhook") return webhook(req, conf);
+    if (route === "webhook" || route === "connect-webhook") return await webhook(req, route === "connect-webhook");
     if (!["reserve", "lookup", "finalize", "status", "workflow"].includes(route)) return failure(404, "Route not found");
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
