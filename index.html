@@ -3144,7 +3144,19 @@ async function refreshPremiumEntitlement() {
   try {
     const service = await getShiftStackBillingService();
     const purchases = await service.listPurchases();
-    const active = purchases.some(p => p.itemId === SHIFTSTACK_PREMIUM_PRODUCT_ID);
+    let active = false;
+    for (const purchase of purchases) {
+      if (purchase.itemId !== SHIFTSTACK_PREMIUM_PRODUCT_ID) continue;
+      // The existing installed production app keeps its original restore path.
+      if (!/^shiftshack-[a-z0-9-]+\.vercel\.app$/.test(location.hostname)) { active = true; break; }
+      if (!purchase.purchaseToken) continue;
+      const result = await fetch('/api/play-premium-test', {
+        method: 'POST', cache: 'no-store', redirect: 'error',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({purchaseToken: purchase.purchaseToken})
+      });
+      if (result.ok && (await result.json()).active === true) { active = true; break; }
+    }
     setPremiumUi(active);
     return active;
   } catch (error) {
