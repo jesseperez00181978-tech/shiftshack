@@ -1,9 +1,12 @@
-name: Build ShiftStack v5 staging AAB (unsigned)
+name: Build ShiftStack v7 packaging AAB (unsigned)
 
 on:
+  pull_request:
+    branches: ['release/shiftstack-android-v5-staging']
+    paths: ['android/**', '.github/workflows/build-shiftstack-v5-staging.yml']
   push:
     branches:
-      - release/shiftstack-android-v5-staging
+      - release/shiftstack-android-v7-packaging-check
     paths:
       - 'android/**'
       - '.github/workflows/build-shiftstack-v5-staging.yml'
@@ -42,17 +45,18 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
-          grep -Fq 'versionCode 5' app/build.gradle
-          grep -Fq 'versionName "1.0.5"' app/build.gradle
+          grep -Fq 'versionCode 7' app/build.gradle
+          grep -Fq 'versionName "1.0.7"' app/build.gradle
           grep -Fq 'targetSdkVersion 36' app/build.gradle
           python3 - <<'PY'
           import json
           m=json.load(open('twa-manifest.json'))
           assert m['packageId']=='com.jesseperez.shiftstack'
-          assert m['appVersionCode']==5
-          assert m['appVersionName']=='1.0.5'
+          assert m['appVersionCode']==7
+          assert m['appVersionName']=='1.0.7'
           assert m['host']=='shiftshack.vercel.app'
-          print('v5 wrapper identity matches the existing Play app')
+          assert m['features']['playBilling']['enabled'] is True
+          print('v7 wrapper identity matches the existing Play app')
           PY
 
       - name: Build release AAB WITHOUT signing or publishing
@@ -61,10 +65,10 @@ jobs:
           ./gradlew :app:bundleRelease --no-daemon
           test -s app/build/outputs/bundle/release/app-release.aab
 
-      - name: Upload unsigned staging bundle for local signing
+      - name: Archive unsigned packaging check only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: shiftstack-v5-UNSIGNED-staging
+          name: shiftstack-v7-UNSIGNED-packaging-only
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 5
