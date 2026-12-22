@@ -52,3 +52,4 @@ jobs:
       - run: node --test --test-concurrency=1 tests/*.test.mjs
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.3
       - run: node tests/ledger-postgres.mjs
+      - run: node tests/booking-rls.mjs
