@@ -1348,7 +1348,7 @@ body[data-active-screen="premium"] .premium-workflow-panel[data-premium-active="
   <div class="work-header">
     <span class="work-kicker">Beta Preview · Albuquerque</span>
     <div class="market-title"><h2>Local Work</h2><button type="button" class="account-trigger" onclick="toggleShiftStackAccount()">&#128100; Account</button></div>
-    <p>Private beta for signed-in testers. Do not treat demo listings as real offers. Payments are disabled.</p>
+    <p>Private beta for signed-in testers. Use fictional jobs and contact details. Payments are disabled.</p>
   </div>
 <section id="shiftStackAccountPanel" class="account-panel">
   <h2>ShiftStack Account</h2>
@@ -3169,6 +3169,9 @@ async function refreshPremiumEntitlement() {
 async function purchaseShiftStackPremium() {
   const service = await getShiftStackBillingService();
 
+  if (/^shiftshack-[a-z0-9-]+\.vercel\.app$/.test(location.hostname)) {
+    throw new Error("Purchase checkout is disabled on the private marketplace preview. Use Restore for license tests.");
+  }
   const details = await service.getDetails([SHIFTSTACK_PREMIUM_PRODUCT_ID]);
   if (!details || !details.length) {
     throw new Error("ShiftStack Premium is not available from Google Play yet. Check that the subscription and monthly base plan are active for this test track.");

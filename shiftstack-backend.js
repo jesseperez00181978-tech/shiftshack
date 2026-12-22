@@ -1,7 +1,7 @@
 (() => {
   const SESSION_KEY = "shiftstack_backend_session_v1";
   let config = null;
-  let initialized = false;
+  let pendingConfig, pendingRefresh;
 
   function readSession() {
     try {
@@ -17,8 +17,12 @@
   }
 
   async function loadConfig() {
-    if (initialized) return config;
-    initialized = true;
+    if (config) return config;
+    if (!pendingConfig) pendingConfig = fetchConfig().finally(() => { pendingConfig = null; });
+    return pendingConfig;
+  }
+
+  async function fetchConfig() {
     try {
       const response = await fetch("/api/shiftstack-backend-config", { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
@@ -42,6 +46,15 @@
   }
 
   async function refreshSessionIfNeeded() {
+    if (!pendingRefresh) {
+      const locks = window.navigator?.locks;
+      const request = locks ? locks.request(SESSION_KEY, refreshOnce) : refreshOnce();
+      pendingRefresh = request.finally(() => { pendingRefresh = null; });
+    }
+    return pendingRefresh;
+  }
+
+  async function refreshOnce() {
     let session = readSession();
     if (!session?.refresh_token) return session;
 
@@ -53,8 +66,10 @@
       body: JSON.stringify({ refresh_token: session.refresh_token })
     });
     const data = await response.json().catch(() => ({}));
+    // A response from a previous sign-in cannot overwrite a newer identity.
+    if (readSession()?.refresh_token !== session.refresh_token) return null;
     if (!response.ok || !data.access_token) {
-      writeSession(null);
+      if ([400,401,403].includes(response.status)) writeSession(null);
       return null;
     }
     session = {
@@ -98,13 +113,13 @@
   }
 
   async function signout() {
-    const session = await refreshSessionIfNeeded();
+    const session = readSession();
+    writeSession(null);
     if (session?.access_token) {
       try {
         await authFetch("/auth/v1/logout", { method: "POST", body: "{}" }, session.access_token);
       } catch {}
     }
-    writeSession(null);
   }
 
   async function rest(resource, options = {}) {
