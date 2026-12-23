@@ -1,6 +1,6 @@
 {
   "packageId": "com.jesseperez.shiftstack",
-  "host": "shiftshack-aq6fqqr94-jesseperez00181978-1847s-projects.vercel.app",
+  "host": "shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app",
   "name": "ShiftStack",
   "launcherName": "ShiftStack",
   "display": "standalone",
@@ -13,17 +13,17 @@
   "backgroundColor": "#0F0F0F",
   "enableNotifications": false,
   "startUrl": "/",
-  "iconUrl": "https://shiftshack-aq6fqqr94-jesseperez00181978-1847s-projects.vercel.app/512.png",
+  "iconUrl": "https://shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app/512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./.secrets/shiftstack-upload-key.jks",
     "alias": "upload"
   },
-  "appVersionName": "1.0.8",
-  "appVersionCode": 8,
+  "appVersionName": "1.0.9",
+  "appVersionCode": 9,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://shiftshack-aq6fqqr94-jesseperez00181978-1847s-projects.vercel.app/manifest.json",
+  "webManifestUrl": "https://shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app/manifest.json",
   "fallbackType": "customtabs",
   "features": {
     "playBilling": {
@@ -36,7 +36,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://shiftshack-aq6fqqr94-jesseperez00181978-1847s-projects.vercel.app/",
+  "fullScopeUrl": "https://shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app/",
   "minSdkVersion": 24,
   "orientation": "portrait",
   "fingerprints": [],
@@ -46,5 +46,5 @@
   "fileHandlers": [],
   "launchHandlerClientMode": "",
   "displayOverride": [],
-  "appVersion": "1.0.8"
+  "appVersion": "1.0.9"
 }

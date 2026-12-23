@@ -9,3 +9,5 @@ This update coordinates simultaneous sign-in refreshes and prevents an old refre
 Before distribution, verify the Play upload certificate and highest version code, device app links, two-account isolation, test payment lifecycle and Play purchase acknowledgement. Report any unexpected cross-account visibility without sharing personal details or credentials.
 
 Android version 1.0.8 (8) uses com.jesseperez.shiftstack and is pinned to PR #10 commit ee83d1d6859e691f6c5279903af142c871e0e091. This is a protected internal test build. Do not promote to production.
+
+Superseded by the v9 internal packaging check. See [the current test notice](INTERNAL_TEST_V9.md).
