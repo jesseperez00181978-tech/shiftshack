@@ -1,7 +1,7 @@
 (() => {
   const SESSION_KEY = "shiftstack_backend_session_v1";
   let config = null;
-  let initialized = false;
+  let pendingConfig, pendingRefresh;
 
   function readSession() {
     try {
@@ -11,19 +11,36 @@
     }
   }
 
+  let visibleAccount = readSession()?.user?.id;
+  function checkAccountChange() {
+    const next = readSession()?.user?.id;
+    if (next === visibleAccount) return;
+    visibleAccount = next;
+    window.dispatchEvent(new CustomEvent("shiftstack-account-changed"));
+  }
+  window.addEventListener?.("storage", event => {
+    if (event.key === SESSION_KEY || event.key === null) checkAccountChange();
+  });
+  window.addEventListener?.("pageshow", checkAccountChange);
+
   function writeSession(session) {
     if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else localStorage.removeItem(SESSION_KEY);
+    checkAccountChange();
   }
 
   async function loadConfig() {
-    if (initialized) return config;
-    initialized = true;
+    if (config) return config;
+    if (!pendingConfig) pendingConfig = fetchConfig().finally(() => { pendingConfig = null; });
+    return pendingConfig;
+  }
+
+  async function fetchConfig() {
     try {
       const response = await fetch("/api/shiftstack-backend-config", { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (response.ok && data.ready && data.url && data.publishableKey) {
-        config = { url: data.url, key: data.publishableKey };
+        config = { url: data.url, key: data.publishableKey, contractorPayments: data.contractorPayments };
       }
     } catch {}
     return config;
@@ -42,6 +59,15 @@
   }
 
   async function refreshSessionIfNeeded() {
+    if (!pendingRefresh) {
+      const locks = window.navigator?.locks;
+      const request = locks ? locks.request(SESSION_KEY, refreshOnce) : refreshOnce();
+      pendingRefresh = request.finally(() => { pendingRefresh = null; });
+    }
+    return pendingRefresh;
+  }
+
+  async function refreshOnce() {
     let session = readSession();
     if (!session?.refresh_token) return session;
 
@@ -53,8 +79,10 @@
       body: JSON.stringify({ refresh_token: session.refresh_token })
     });
     const data = await response.json().catch(() => ({}));
+    // A response from a previous sign-in cannot overwrite a newer identity.
+    if (readSession()?.refresh_token !== session.refresh_token) return null;
     if (!response.ok || !data.access_token) {
-      writeSession(null);
+      if ([400,401,403].includes(response.status)) writeSession(null);
       return null;
     }
     session = {
@@ -98,13 +126,13 @@
   }
 
   async function signout() {
-    const session = await refreshSessionIfNeeded();
+    const session = readSession();
+    writeSession(null);
     if (session?.access_token) {
       try {
         await authFetch("/auth/v1/logout", { method: "POST", body: "{}" }, session.access_token);
       } catch {}
     }
-    writeSession(null);
   }
 
   async function rest(resource, options = {}) {
@@ -116,6 +144,7 @@
     };
     const response = await authFetch("/rest/v1/" + resource, {
       method: options.method || "GET",
+      cache: options.cache,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body)
     }, session.access_token);
@@ -149,6 +178,12 @@
 
   async function listPosts() {
     return rest("work_posts?select=*&status=neq.cancelled&order=created_at.desc&limit=100");
+  }
+
+  async function getPostStatus(id) {
+    const rows = await rest("work_posts?id=eq." + encodeURIComponent(id) +
+      "&select=id,status,owner_id,assigned_worker_id&limit=1", { cache: "no-store" });
+    return rows?.[0] || null;
   }
 
   async function createPost(post) {
@@ -187,7 +222,7 @@
     if (!id) return [];
     return rest(
       "work_applications?worker_id=eq." + encodeURIComponent(id) +
-      "&select=*,work_posts(id,title,category,location,budget,pay_type,status,work_date)&order=created_at.desc"
+      "&select=*,work_posts(id,title,category,location,budget,pay_type,status,work_date,owner_id,assigned_worker_id)&order=created_at.desc"
     );
   }
 
@@ -227,10 +262,12 @@
   }
 
   async function listMessages(conversationId) {
-    return rest(
+    const newest = await rest(
       "work_messages?conversation_id=eq." + encodeURIComponent(conversationId) +
-      "&select=id,sender_id,body,created_at&order=created_at.asc&limit=200"
+      "&select=id,sender_id,body,created_at&order=created_at.desc,id.desc&limit=200",
+      { cache: "no-store" }
     );
+    return newest.reverse();
   }
 
   async function sendMessage(conversationId, body) {
@@ -242,6 +279,7 @@
 
   window.ShiftStackBackend = {
     init: loadConfig,
+    paymentMode: () => config?.contractorPayments || "off",
     isConfigured: () => !!config,
     session: readSession,
     accessToken: async () => (await refreshSessionIfNeeded())?.access_token || null,
@@ -252,6 +290,7 @@
     getMyProfile,
     upsertProfile,
     listPosts,
+    getPostStatus,
     createPost,
     applyToPost,
     listMyApplications,

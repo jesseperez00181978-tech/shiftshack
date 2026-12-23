@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>ShiftStack | Contractor Payments</title>
 <style>
@@ -31,7 +32,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <p class="muted">Secure private beta: this form checks your existing ShiftStack sign-in. Only the account that posted the accepted job can issue its test invoice.</p>
 <div id="account-status" class="status" role="status" aria-live="polite"></div>
 <div id="stripe-setup-status" class="status" role="status" aria-live="polite">Checking Stripe sandbox connection...</div>
-<form id="form">
+<form id="form" hidden>
 <label for="postId">Accepted ShiftStack job ID</label>
 <input id="postId" required readonly title="Open this page from My Work on an assigned job" placeholder="Open from My Work after accepting a contractor">
 <small>To prevent billing the wrong job, open this page from its assigned job card.</small>
@@ -49,7 +50,7 @@ a{color:#8ae9fa;overflow-wrap:anywhere}.hidden{display:none}
 <input id="quote" readonly required minlength="8" maxlength="64" pattern="[A-Za-z0-9_-]{8,64}">
 <div class="amounts"><span>Total invoice <strong id="total">$0.00</strong></span><span>ShiftStack fee <strong id="fee">$0.00</strong> (10% of labor)</span><span>Contractor gross <strong id="net">$0.00</strong>*</span></div>
 <small>* Before Stripe processing fees and any other adjustments. Taxes and fee responsibility must be handled separately.</small>
-<button id="submit" type="submit">Create Stripe TEST invoice</button>
+<button id="submit" type="submit" disabled>Create Stripe TEST invoice</button>
 </form>
 <div id="status" class="status" role="status" aria-live="polite"></div>
 <div id="invoice-result" class="hidden">
@@ -102,16 +103,21 @@ async function checkExistingInvoice() {
       body: JSON.stringify({ postId })
     });
     const data = await response.json();
-    if (response.status === 404) {
+    if (response.status === 404 && data.status === 'not_found') {
       noExistingInvoice = true;
       syncInvoiceButton();
       return;
     }
     noExistingInvoice = false;
     syncInvoiceButton();
-    if (response.ok && data.sandbox && data.invoiceUrl) {
+    if (response.ok && data.sandbox && data.status === 'paid') {
+      status.className = 'status';
+      status.textContent = data.paymentVerified
+        ? 'Test payment confirmed. This job has been paid.'
+        : 'Stripe reports a payment. Waiting for ShiftStack to confirm it. Do not pay again.';
+    } else if (response.ok && data.sandbox && data.status === 'open' && data.invoiceUrl) {
       const link = new URL(data.invoiceUrl);
-      if (link.protocol !== 'https:' || link.hostname !== 'invoice.stripe.com')
+      if (link.origin !== 'https://invoice.stripe.com' || link.username || link.password)
         throw new Error('Invoice host verification failed');
       invoiceUrl = link.href;
       byId('invoice-link').href = invoiceUrl;
@@ -158,7 +164,7 @@ async function loadApprovedQuote() {
     if(!token)throw Error('Sign in as the job owner first.');
     const response=await fetch('/api/contractor-workflow',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({postId,action:'status'})});
     const data=await response.json();
-    if(!response.ok||data.role!=='owner'||!data.approved||!data.contractorVerified||!data.quote||!/^acct_[A-Za-z0-9]{8,}$/.test(data.account||''))throw Error('Review and approve the contractor’s exact quote before creating a test invoice.');
+    if(!response.ok||data.directChargeMigration||data.role!=='owner'||!data.approved||!data.contractorVerified||!data.quote||!/^acct_[A-Za-z0-9]{8,}$/.test(data.account||''))throw Error('Review and approve the contractor’s exact quote before creating a test invoice.');
     const q=data.quote;
     byId('account').value=data.account;byId('description').value=q.description;byId('labor').value=(q.labor/100).toFixed(2);byId('materials').value=(q.materials/100).toFixed(2);byId('quote').value=q.id;
     quoteReady=true;recalc();syncInvoiceButton();
@@ -166,8 +172,6 @@ async function loadApprovedQuote() {
     byId('status').textContent=err.message||'Approved quote unavailable.';syncInvoiceButton();
   }
 }
-verifyStripeSandbox();
-checkExistingInvoice();
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 function cents(id){
  const raw=byId(id).value.trim();
@@ -187,9 +191,32 @@ function recalc(){
 }
 byId('labor').addEventListener('input',recalc);
 byId('materials').addEventListener('input',recalc);
-loadApprovedQuote();
+async function openPayments() {
+  await ShiftStackBackend.init();
+  if (ShiftStackBackend.paymentMode() !== 'direct') {
+    byId('account-status').textContent = '';
+    stripeStatus.textContent = 'Test invoices are off in this preview. ';
+    const back = document.createElement('a');
+    back.href = '/?screen=work';
+    back.textContent = 'Return to Work';
+    stripeStatus.appendChild(back);
+    return;
+  }
+  byId('form').hidden = false;
+  await Promise.all([verifyStripeSandbox(),checkExistingInvoice(),loadApprovedQuote()]);
+}
+window.addEventListener('shiftstack-account-changed', () => {
+  invoiceUrl='';
+  byId('invoice-link').removeAttribute('href');
+  byId('invoice-result').classList.add('hidden');
+  byId('form').reset();
+  byId('form').hidden=true;
+  byId('account-status').textContent='';
+  location.replace('/?screen=work');
+});
+openPayments();
 byId('form').addEventListener('submit',async(e)=>{
- e.preventDefault();if(!quoteReady||!noExistingInvoice||!stripeVerified)return;invoiceUrl='';byId('invoice-result').classList.add('hidden');
+ e.preventDefault();if(submitInvoice.disabled||!quoteReady||!noExistingInvoice||!stripeVerified)return;noExistingInvoice=false;invoiceUrl='';byId('invoice-result').classList.add('hidden');
  const button=byId('submit'),status=byId('status');button.disabled=true;
  status.className='status';status.textContent='Creating invoice...';
  try {
@@ -209,9 +236,9 @@ byId('form').addEventListener('submit',async(e)=>{
    })
   });
   const data=await result.json();
-  if(!result.ok)throw new Error(data.error||'Could not create invoice');
+  if(!result.ok||data.sandbox!==true||data.status!=='open')throw new Error(data.error||'Could not create invoice');
   const link=new URL(data.invoiceUrl);
-  if(link.protocol!=='https:'||!(link.hostname==='stripe.com'||link.hostname.endsWith('.stripe.com')))
+  if(link.origin!=='https://invoice.stripe.com'||link.username||link.password)
    throw new Error('Unexpected Stripe invoice URL');
   invoiceUrl=link.href;byId('invoice-link').href=invoiceUrl;
   byId('invoice-result').classList.remove('hidden');

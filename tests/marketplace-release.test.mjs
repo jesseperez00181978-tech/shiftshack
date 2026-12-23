@@ -23,7 +23,7 @@ test("shared marketplace stays unavailable without explicit launch flag", () => 
   const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   try {
     process.env.SHIFTSTACK_SUPABASE_URL = "https://example.supabase.co";
-    process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY = "example-public-key";
+    process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_example";
     for (const value of ["false", "preview", ""]) {
       process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED = value;
       const result = invokeConfig();
