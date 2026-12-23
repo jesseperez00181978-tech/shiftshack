@@ -52,3 +52,47 @@ test('temporary service outage preserves the session for retry',async()=>{
   assert.equal(await b.accessToken(),null);
   assert.equal(b.session().refresh_token,'test');
 });
+
+test('private chat posts only the conversation and body and reads the newest 200 in display order',async()=>{
+  const calls=[];
+  const client=backend(async (url,options)=>{
+    if(url.startsWith('/api/'))return Response.json(ready);
+    if(url.includes('/auth/v1/token'))return Response.json({access_token:'token',user:{id:'worker'}});
+    const path=new URL(url);
+    calls.push([options.method,path.pathname]);
+    assert.equal(options.headers.Authorization,'Bearer token');
+    if(options.method==='POST') {
+      assert.deepEqual(JSON.parse(options.body),{p_conversation_id:'thread',p_body:'Confirmed'});
+      return Response.json({id:'new',conversation_id:'thread'});
+    }
+    assert.equal(path.searchParams.get('conversation_id'),'eq.thread');
+    assert.equal(path.searchParams.get('order'),'created_at.desc,id.desc');
+    assert.equal(path.searchParams.get('limit'),'200');
+    assert.equal(options.cache,'no-store');
+    return Response.json([{id:'new'},{id:'old'}]);
+  });
+  await client.sendMessage('thread','Confirmed');
+  const messages=await client.listMessages('thread');
+  assert.deepEqual(messages.map(m=>m.id),['old','new']);
+  assert.deepEqual(calls,[['POST','/rest/v1/rpc/shiftstack_send_message'],['GET','/rest/v1/work_messages']]);
+});
+
+test('an assigned card never offers Apply or Estimate, and local samples remain local',()=>{
+  const app=readFileSync('index.html','utf8');
+  const source=app.slice(app.indexOf('function canOpenJobChat('),app.indexOf('async function renderMarketplace('));
+  const action=runInNewContext(source+'\nworkPostAction',{escapeMarketplace:String,marketplaceResponses:[]});
+  const job={live:true,id:'post',ownerId:'owner',assignedWorkerId:'worker',status:'assigned',payType:'open'};
+  for(const status of ['assigned','in_progress','completed']) {
+    for(const user of ['worker','owner','other']){
+      const html=action({...job,status},user);
+      assert.doesNotMatch(html,/respondToMarketplaceWork|data-apply-post/);
+      if(user==='other')assert.doesNotMatch(html,/data-chat-post/);
+      else assert.match(html,user==='worker'?/Message Customer/:/Message Contractor/);
+    }
+  }
+  const open={...job,status:'open',assignedWorkerId:null};
+  assert.match(action(open,'worker'),/Send Estimate/);
+  assert.match(action({...open,payType:'job'},'worker'),/Apply \/ Respond/);
+  assert.match(action(open,'owner'),/Your Post/);
+  assert.match(action({...open,live:false},'worker'),/Save Preview Response/);
+});

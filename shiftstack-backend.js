@@ -131,6 +131,7 @@
     };
     const response = await authFetch("/rest/v1/" + resource, {
       method: options.method || "GET",
+      cache: options.cache,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body)
     }, session.access_token);
@@ -164,6 +165,12 @@
 
   async function listPosts() {
     return rest("work_posts?select=*&status=neq.cancelled&order=created_at.desc&limit=100");
+  }
+
+  async function getPostStatus(id) {
+    const rows = await rest("work_posts?id=eq." + encodeURIComponent(id) +
+      "&select=id,status,owner_id,assigned_worker_id&limit=1", { cache: "no-store" });
+    return rows?.[0] || null;
   }
 
   async function createPost(post) {
@@ -202,7 +209,7 @@
     if (!id) return [];
     return rest(
       "work_applications?worker_id=eq." + encodeURIComponent(id) +
-      "&select=*,work_posts(id,title,category,location,budget,pay_type,status,work_date)&order=created_at.desc"
+      "&select=*,work_posts(id,title,category,location,budget,pay_type,status,work_date,owner_id,assigned_worker_id)&order=created_at.desc"
     );
   }
 
@@ -242,10 +249,12 @@
   }
 
   async function listMessages(conversationId) {
-    return rest(
+    const newest = await rest(
       "work_messages?conversation_id=eq." + encodeURIComponent(conversationId) +
-      "&select=id,sender_id,body,created_at&order=created_at.asc&limit=200"
+      "&select=id,sender_id,body,created_at&order=created_at.desc,id.desc&limit=200",
+      { cache: "no-store" }
     );
+    return newest.reverse();
   }
 
   async function sendMessage(conversationId, body) {
@@ -267,6 +276,7 @@
     getMyProfile,
     upsertProfile,
     listPosts,
+    getPostStatus,
     createPost,
     applyToPost,
     listMyApplications,
