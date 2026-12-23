@@ -34,23 +34,23 @@ const paymentIntent = {
   transfer_data: { destination: row.contractorAccountId }
 };
 const envKeys = [
-  'VERCEL_ENV','VERCEL_GIT_COMMIT_REF','CONTRACTOR_PAYMENTS_ENABLED',
+  'SHIFTSTACK_DIRECT_SANDBOX','SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF','VERCEL_ENV','VERCEL_GIT_COMMIT_REF','CONTRACTOR_PAYMENTS_ENABLED',
   'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED','STRIPE_SECRET_KEY',
   'SHIFTSTACK_LEDGER_TOKEN','SHIFTSTACK_SUPABASE_URL','SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY'
 ];
-async function execute({ charge, ledger = row, inv = invoice, pi = paymentIntent, platformId = 'acct_1UVdbiIdIRk55qfJ' } = {}) {
+async function execute({ charge, secondRead, missingRoute, ledger = row, inv = invoice, pi = paymentIntent, platformId = 'acct_1UVdbiIdIRk55qfJ' } = {}) {
   const saved = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
   const previousFetch = globalThis.fetch;
   const requests = [];
   Object.assign(process.env, {
-    VERCEL_ENV: 'preview',
+    VERCEL_ENV: 'preview',SHIFTSTACK_DIRECT_SANDBOX: 'true',
     VERCEL_GIT_COMMIT_REF: 'feature/shiftstack-marketplace-stripe-integration-20261215',
     CONTRACTOR_PAYMENTS_ENABLED: 'true',
     SHIFTSTACK_MARKETPLACE_LIVE_ENABLED: 'true',
     STRIPE_SECRET_KEY: 'sk_test_fake',
     SHIFTSTACK_LEDGER_TOKEN: 'a'.repeat(64),
-    SHIFTSTACK_SUPABASE_URL: 'https://sandbox-test.supabase.co',
-    SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fake'
+    SHIFTSTACK_SUPABASE_URL: 'https://isolatedsandbox12345.supabase.co',
+    SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fake',SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF:'isolatedsandbox12345'
   });
   globalThis.fetch = async (value, options = {}) => {
     const u = String(value);
@@ -60,7 +60,9 @@ async function execute({ charge, ledger = row, inv = invoice, pi = paymentIntent
     });
     if (u.endsWith('/auth/v1/user')) return response({ id: ownerId, email_confirmed_at: "2026-01-01", email });
     if (u.endsWith('/shiftstack-sandbox-payments/lookup')) {
-      return ledger ? response(ledger) : response({ error: 'not found' }, 404);
+      if (missingRoute) return response({error:'route not found'},404);
+      if (secondRead && requests.filter(r=>r.path.endsWith('/lookup')).length>1) return response(secondRead);
+      return ledger ? response(ledger) : response({ status:'not_found' }, 404);
     }
     if (u.endsWith('/shiftstack-sandbox-payments/finalize')) {
       return response({ recorded: true, quoteId,invoiceId:inv.id });
@@ -147,15 +149,28 @@ test('direct invoice recovery scopes every read and suppresses links on refunds 
   const pi={...paymentIntent,transfer_data:null,status:'succeeded',amount_received:9500,latest_charge:'ch_test'};
   const intact={id:'ch_test',status:'succeeded',paid:true,captured:true,payment_intent:pi.id,
     currency:'usd',amount:9500,application_fee_amount:950,livemode:false,amount_refunded:0,refunded:false,disputed:false};
+  const paid={...ledger,paymentRecorded:true};
+  const result=await execute({ledger:paid,inv:{...inv,hosted_invoice_url:null},pi,charge:intact});
+  assert.equal(result.res.body.paymentVerified,true);
+  assert.equal(result.res.body.invoiceUrl,undefined);
+  const adjustment=await execute({ledger:paid,inv,pi,charge:intact,secondRead:{...paid,reviewRequired:true}});
+  assert.equal(adjustment.res.code,409);
+  assert.equal(adjustment.res.body.invoiceUrl,undefined);
   for (const [fields,status] of [[{},'paid'],[{amount_refunded:9500,refunded:true},'refunded'],
       [{amount_refunded:500},'partially_refunded'],[{disputed:true},'disputed']]) {
     const {res,requests}=await execute({ledger,inv,pi,charge:{...intact,...fields}});
     assert.equal(res.code,status==='paid'?200:409);
     assert.equal(res.body.status,status);
-    if (status!=='paid') assert.equal(res.body.invoiceUrl,undefined);
+    assert.equal(res.body.invoiceUrl,undefined);
+    if (status==='paid') assert.equal(res.body.paymentVerified,false);
     for (const r of requests.filter(r=>r.path.startsWith('https://api.stripe.com/'))) {
       assert.equal(r.method,'GET');
       assert.equal(r.account,r.path.endsWith('/account')?undefined:ledger.contractorAccountId);
     }
   }
+});
+
+test('a missing gateway route does not authorize invoice creation',async()=>{
+  const {res}=await execute({missingRoute:true});
+  assert.equal(res.code,503);
 });

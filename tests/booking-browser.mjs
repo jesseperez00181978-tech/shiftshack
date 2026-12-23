@@ -123,6 +123,8 @@ try {
     await page.reload();
     await page.locator('#workBackendNotice').filter({hasText:'Your posts'}).waitFor();
     await page.click('#workMyTab');
+    await page.locator('#workMyContent .work-payment-note').waitFor();
+    assert.equal(await page.locator('#workMyContent a[href*="contractor-onboarding"]').count(),0);
     if (page===contractor) await byName(page,'Message Customer').tap();
     else {
       await byName(page,'Job Messages').tap();
@@ -136,6 +138,7 @@ try {
   assert.deepEqual(writes,['rpc/shiftstack_send_message','rpc/shiftstack_send_message']);
   await outsider.click('#workMyTab');
   await byName(outsider,'Job Messages').tap();
+  assert.equal(await outsider.locator('#workMyContent .work-payment-note').count(),0);
   await outsider.getByText('Messaging opens once',{exact:false}).waitFor();
   assert.deepEqual(await outsider.evaluate(id=>ShiftStackBackend.listMessages(id),chat),[]);
   await assert.rejects(outsider.evaluate(id=>ShiftStackBackend.sendMessage(id,'Refused'),chat),/not part of this conversation/);

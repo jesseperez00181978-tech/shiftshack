@@ -9,6 +9,8 @@ on:
       - 'api/contractor-invoice-status.mjs'
       - 'api/stripe-sandbox-check.mjs'
       - 'contractor-payments.html'
+      - 'contractor-onboarding.html'
+      - 'lib/sandbox-*.mjs'
       - 'supabase/functions/**'
       - 'lib/contractor-invoice.mjs'
       - 'lib/stripe-webhook.mjs'
@@ -53,3 +55,6 @@ jobs:
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.3
       - run: node tests/ledger-postgres.mjs
       - run: node tests/booking-rls.mjs
+      - name: Exercise signed test events on a disposable local database
+        timeout-minutes: 5
+        run: bash tests/start-sandbox-postgrest.sh

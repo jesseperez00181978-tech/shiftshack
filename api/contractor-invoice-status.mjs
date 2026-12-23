@@ -1,23 +1,13 @@
+import { paymentMode } from '../lib/sandbox-mode.mjs';
 import { createHash } from 'node:crypto';
 
 // Owner-only, read-mostly recovery of an existing Stripe test invoice.
 // This never creates a Stripe customer, PaymentIntent or invoice, and cannot charge.
-const BETA_BRANCH = 'feature/shiftstack-marketplace-stripe-integration-20261215';
-function ready() {
-  return process.env.VERCEL_ENV === 'preview'
-    && process.env.VERCEL_GIT_COMMIT_REF === BETA_BRANCH
-    && process.env.CONTRACTOR_PAYMENTS_ENABLED === 'true'
-    && process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED === 'true'
-    && /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || '')
-    && /^[0-9a-f]{64}$/.test(process.env.SHIFTSTACK_LEDGER_TOKEN || '')
-    && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(process.env.SHIFTSTACK_SUPABASE_URL || '')
-    && !!process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY;
-}
 async function ownerFromSession(header) {
   if (typeof header !== 'string' || header.length > 4096 ||
       !/^Bearer [A-Za-z0-9_.-]+$/.test(header)) return null;
   const resp = await fetch(process.env.SHIFTSTACK_SUPABASE_URL + '/auth/v1/user', {
-    headers: { apikey: process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY, Authorization: header }, cache: 'no-store'
+    headers: { apikey: process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY, Authorization: header }, cache: 'no-store', redirect: 'error'
   });
   if (!resp.ok) return null;
   const person = await resp.json().catch(() => null);
@@ -27,7 +17,7 @@ async function ownerFromSession(header) {
 async function ledger(action, body) {
   const resp = await fetch(process.env.SHIFTSTACK_SUPABASE_URL +
     '/functions/v1/shiftstack-sandbox-payments/' + action, {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: {
       Authorization: 'Bearer ' + process.env.SHIFTSTACK_LEDGER_TOKEN,
       'Content-Type': 'application/json'
@@ -37,14 +27,14 @@ async function ledger(action, body) {
   const result = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const err = new Error('Ledger response unavailable');
-    err.status = resp.status;
+    err.status = resp.status === 404 && result.status !== 'not_found' ? 503 : resp.status;
     throw err;
   }
   return result;
 }
 async function readStripe(path, account) {
   const resp = await fetch('https://api.stripe.com/v1' + path, {
-    headers: { Authorization: 'Bearer ' + process.env.STRIPE_SECRET_KEY, ...(account ? {'Stripe-Account':account} : {}) }, cache: 'no-store'
+    headers: { Authorization: 'Bearer ' + process.env.STRIPE_SECRET_KEY, ...(account ? {'Stripe-Account':account} : {}) }, cache: 'no-store', redirect: 'error'
   });
   const result = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error('Stripe read request failed');
@@ -83,7 +73,7 @@ async function verifyInvoice(invoice, row, email, stripe) {
       || invoice.metadata?.shiftstack_post_id !== row.postId
       || invoice.metadata?.shiftstack_payment_type !== 'physical_contractor_service'
       || (row.stripeInvoiceId && row.stripeInvoiceId !== invoice.id)
-      || !url || url.protocol !== 'https:' || url.hostname !== 'invoice.stripe.com'
+      || (invoice.status === 'open' && (!url || url.origin !== 'https://invoice.stripe.com' || url.username || url.password))
       || (invoice.customer_email || '').trim().toLowerCase() !== email) {
     throw new Error('Existing invoice did not match the authorized test job');
   }
@@ -106,13 +96,13 @@ async function verifyInvoice(invoice, row, email, stripe) {
     if (!/^ch_[A-Za-z0-9]+$/.test(chargeId || '')) chargeState = 'review_required';
     else chargeState = assessPaidCharge(pi, await stripe('/charges/' + encodeURIComponent(chargeId)), row);
   }
-  return { paymentIntentId: pi.id, hostedUrl: url.href, chargeState };
+  return { paymentIntentId: pi.id, hostedUrl: url?.href, chargeState };
 }
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Allow', 'POST');
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
-  if (!ready()) return res.status(503).json({ error: 'Sandbox unavailable on this deployment' });
+  if (paymentMode() !== 'direct') return res.status(503).json({ error: 'Sandbox unavailable on this deployment' });
   try {
     const owner = await ownerFromSession(req.headers.authorization);
     if (!owner) return res.status(401).json({ error: 'Sign in as the job owner first' });
@@ -174,13 +164,26 @@ export default async function handler(req, res) {
       });
       if (saved.recorded !== true || saved.quoteId !== row.quoteId || saved.invoiceId !== invoice.id) throw new Error('Missing ledger confirmation');
     }
+    let paymentVerified = false;
+    if (invoice.status === 'paid') {
+      // An adjustment could have arrived during the Stripe reads.
+      const current = await ledger('lookup', {postId:input.postId,ownerId:owner.id});
+      if (current.reviewRequired || !['open','paid','payment_failed'].includes(current.status) ||
+          current.stripeInvoiceId !== invoice.id || current.stripePaymentIntentId !== verified.paymentIntentId ||
+          current.quoteId !== row.quoteId || current.chargeModel !== row.chargeModel ||
+          current.contractorAccountId !== row.contractorAccountId || current.customerEmailHash !== hash) {
+        return res.status(409).json({sandbox:true,status:'review_required',error:'Payment review required. Do not collect again.'});
+      }
+      paymentVerified = current.status === 'paid' && current.paymentRecorded === true &&
+        current.chargeModel === 'direct' && verified.chargeState === 'paid_charge_intact';
+    }
     return res.status(200).json({
       sandbox: true, quoteId: row.quoteId, invoiceId: invoice.id,
-      invoiceUrl: verified.hostedUrl,
+      ...(invoice.status === 'open' ? {invoiceUrl: verified.hostedUrl} : {}),
       status: invoice.status,
       chargeState: verified.chargeState,
       amountCents: row.amountCents,
-      paymentVerified: false
+      paymentVerified
     });
   } catch (err) {
     // Keep PII and tokens out of user-visible errors and logs.

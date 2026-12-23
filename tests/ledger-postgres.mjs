@@ -17,7 +17,7 @@ try {
     create table work_conversations(post_id uuid,customer_id uuid,worker_id uuid,unique(post_id,customer_id,worker_id));
   `);
   const root = 'supabase/migrations/';
-  for (const path of readdirSync(root).sort().filter(p=>/^202612(15192812|15211539|17180835|17181129|17181709|20233500|23141205)_/.test(p))) {
+  for (const path of readdirSync(root).sort().filter(p=>/^202612(15192812|15211539|17180835|17181129|17181709|20233500|23141205|23195243)_/.test(p))) {
     if (path.startsWith('20261217181129_')) {
       // The first destination payment predated the quote guard.
       await db.exec(`do $seed$
@@ -47,6 +47,7 @@ try {
     } else await db.exec(readFileSync(root+path,'utf8'));
   }
   await db.exec(readFileSync('tests/sandbox-ledger.sql','utf8'));
+  console.log('PASS invoice receipt identity, review hold, adjustment, rollback, legacy and role restrictions');
   console.log('PASS PostgreSQL booking, approval, duplicate invoice, replay, refund, late event and dispute');
 } catch (error) {
   console.error(error.message, error.where, error.detail);

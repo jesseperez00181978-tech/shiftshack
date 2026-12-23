@@ -143,6 +143,14 @@ async function adjustmentReview(row) {
   return events.length > 0;
 }
 
+async function hasPaymentReceipt(row) {
+  if (row.status !== "paid" || row.charge_model !== "direct") return false;
+  const receipts = await privileged("/rest/v1/shiftstack_sandbox_event_bindings?quote_id=eq." +
+    encodeURIComponent(row.quote_id) + "&event_type=eq.invoice.paid&select=event_id&limit=1");
+  // A binding and its receipt are committed by one database transaction.
+  return Array.isArray(receipts) && receipts.length === 1;
+}
+
 async function lookupAssignedJob(payload) {
   const { postId, ownerId } = payload || {};
   if (!validUUID(postId) || !validUUID(ownerId)) return failure(400, "Invalid job identifier");
@@ -155,8 +163,10 @@ async function lookupAssignedJob(payload) {
     encodeURIComponent(postId) +
     "&select=charge_model,quote_id,post_id,stripe_invoice_id,stripe_payment_intent_id,stripe_customer_id,status,amount_cents,platform_fee_cents,contractor_account_id,customer_email_hash");
   const row = Array.isArray(rows) ? rows[0] : null;
-  if (!row) return failure(404, "No invoice reservation for this job");
+  if (!Array.isArray(rows) || rows.length > 1) return failure(503, "Cannot confirm invoice state");
+  if (!row) return reply({status:"not_found"},404);
   return reply({
+    paymentRecorded: await hasPaymentReceipt(row),
     reviewRequired: await adjustmentReview(row),
     chargeModel: row.charge_model, quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, stripePaymentIntentId: row.stripe_payment_intent_id,
@@ -265,15 +275,33 @@ async function adjustmentWebhook(event) {
   if (!rows.length) return failure(503, "Payment routing not registered yet");
   if (rows.length !== 1 || !matchesScope(rows[0],event) || !rows[0].routing_verified_at || entry.amount_cents > rows[0].amount_cents)
     return failure(409, "Adjustment does not match a verified ShiftStack invoice");
-  entry.quote_id = rows[0].quote_id;
-  // Append only: a late invoice event cannot erase refund/dispute evidence.
-  // Object state is not inferred from event order. Stripe remains authoritative.
-  const saved = await privileged("/rest/v1/shiftstack_sandbox_payment_adjustment_events?on_conflict=event_id", {
-    method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-    body: JSON.stringify(entry)
+  return await recordEvent(event, rows[0].quote_id, entry, false);
+}
+
+// Delivery count can change when Stripe retries. Compare the signed event data,
+// including the account, currency, amount, object identity and creation time.
+// Normalize object key order so serialization differences do not change identity.
+async function recordEvent(event, quoteId, details, replayOnly) {
+  const {pending_webhooks, ...snapshot} = event;
+  const canonical = JSON.stringify(snapshot, (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
+      : value);
+  const result = await privileged("/rest/v1/rpc/shiftstack_record_sandbox_event", {
+    method:"POST", body:JSON.stringify({
+      p_event_id:event.id, p_quote_id:quoteId, p_event_type:event.type,
+      p_account:event.account ?? null, p_digest:await sha256(canonical),
+      p_created:event.created, p_details:details, p_replay_only:replayOnly
+    })
   });
-  if (!Array.isArray(saved)) return failure(503, "Adjustment event not recorded");
-  return reply({ received: true, adjustmentRecorded: true, duplicate: saved.length === 0 });
+  if (result?.conflict === true) return failure(409, "Receipt mismatch or unbound event");
+  const adjustment = ADJUSTMENT_EVENTS.has(event.type);
+  if (typeof result?.duplicate !== "boolean" || (replayOnly && !result.duplicate)
+      || (adjustment && result.status !== "review_required")
+      || !["creating","open","paid","payment_failed","void","uncollectible","review_required"].includes(result.status))
+    return failure(503, "Missing receipt");
+  return reply({received:true, duplicate:result.duplicate, status:result.status,
+    ...(adjustment ? {adjustmentRecorded:true} : {})});
 }
 
 function matchesScope(row, event) {
@@ -333,7 +361,7 @@ async function webhook(req, connect) {
   // Modern Stripe invoice objects omit the Connect fee and transfer destination.
   // Those were independently verified on the linked PaymentIntent and persisted
   // before the webhook can update the ledger.
-  if (!Number.isSafeInteger(eventTime) || !cents(inv.total) || !cents(inv.amount_paid || 0)
+  if (!Number.isSafeInteger(eventTime) || eventTime < 1500000000 || !cents(inv.total) || !cents(inv.amount_paid ?? 0)
       || (inv.application_fee_amount != null && !cents(inv.application_fee_amount))
       || (destination != null && !account(destination))) {
     return failure(400, "Invalid invoice monetary fields");
@@ -347,36 +375,21 @@ async function webhook(req, connect) {
         || row.quote_id !== metadata.shiftstack_quote_id
         || row.post_id !== metadata.shiftstack_post_id || row.stripe_customer_id !== inv.customer)
       return failure(409,"Invoice scope mismatch");
+    let replayOnly = false;
     if (event.type === "invoice.paid") {
-      // A genuine delivery can be retried after a refund. Acknowledge its existing
-      // receipt without asserting the charge is still intact or clearing review.
+      // Replays after a refund cannot re-verify the original charge. Accept them
+      // only if the database atomically confirms the original event fingerprint.
       const receipts = await privileged("/rest/v1/shiftstack_stripe_receipts?event_id=eq." +
-        event.id + "&select=quote_id,stripe_invoice_id,event_type&limit=1");
+        event.id + "&select=event_id&limit=1");
       if (!Array.isArray(receipts)) return failure(503,"Receipt lookup unavailable");
-      if (receipts.length) {
-        const previous = receipts[0];
-        if (previous.quote_id !== row.quote_id || previous.stripe_invoice_id !== inv.id ||
-            previous.event_type !== event.type) return failure(409,"Receipt mismatch");
-        const status = await adjustmentReview(row) ? "review_required" : row.status;
-        return reply({received:true,duplicate:true,status});
-      }
-      if (!await verifySettlement(row, inv)) return failure(503,"Settlement unverified");
+      replayOnly = receipts.length > 0;
+      if (!replayOnly && !await verifySettlement(row, inv)) return failure(503,"Settlement unverified");
     }
-    const result = await privileged("/rest/v1/rpc/shiftstack_apply_invoice_event", {
-      method: "POST", body: JSON.stringify({
-        p_event_id: event.id, p_quote_id: metadata.shiftstack_quote_id,
-        p_invoice_id: inv.id, p_event_type: event.type,
-        p_invoice_status: inv.status || "", p_total_cents: inv.total,
-        p_amount_paid_cents: inv.amount_paid || 0,
-        p_fee_cents: inv.application_fee_amount ?? null, p_event_created: eventTime,
-        p_destination_account: destination ?? null, p_currency: inv.currency,
-        p_paid_out_of_band: inv.paid_out_of_band === true
-      })
-    });
-    if (typeof result?.duplicate !== "boolean" ||
-        !["creating","open","paid","payment_failed","void","uncollectible","review_required"].includes(result.status))
-      return failure(503,"Missing receipt");
-    return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
+    return await recordEvent(event, row.quote_id, {
+      invoice_id:inv.id, status:inv.status || "", total:inv.total, amount_paid:inv.amount_paid ?? 0,
+      fee:inv.application_fee_amount ?? null, destination:destination ?? null,
+      currency:inv.currency, paid_out_of_band:inv.paid_out_of_band === true
+    }, replayOnly);
   } catch {
     // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
     return failure(503, "Invoice event could not be reconciled");
@@ -397,7 +410,17 @@ Deno.serve(async req => {
     if (!await authorized(req, conf)) return failure(401, "Not authorized");
     const payload = await bodyJson(req);
     if (route === "workflow") {
-      if (!validUUID(payload?.userId) || !validUUID(payload?.postId) || !["begin","bind","verify","propose","approve","status"].includes(payload?.action)) return failure(400,"Invalid workflow request");
+      if (!validUUID(payload?.userId) || !validUUID(payload?.postId) || !["begin","inspect","bind","verify","propose","approve","status"].includes(payload?.action)) return failure(400,"Invalid workflow request");
+      if (payload.action === "inspect") {
+        const participant = await privileged("/rest/v1/rpc/shiftstack_sandbox_workflow", {
+          method:"POST", body:JSON.stringify({p_user:payload.userId,p_post:payload.postId,p_action:"status"})
+        });
+        if (participant?.role !== "worker") return failure(403, "Assigned contractor required");
+        const sessions = await privileged("/rest/v1/shiftstack_sandbox_connect_sessions?worker_id=eq." +
+          payload.userId + "&select=nonce,stripe_account_id&limit=1");
+        if (!Array.isArray(sessions)) return failure(503, "Cannot check onboarding");
+        return reply({nonce:sessions[0]?.nonce,account:sessions[0]?.stripe_account_id});
+      }
       const result = await privileged("/rest/v1/rpc/shiftstack_sandbox_workflow", {method:"POST",body:JSON.stringify({p_user:payload.userId,p_post:payload.postId,p_action:payload.action,p_data:payload.data||{}})});
       return result?.error ? failure(409,result.error) : reply(result);
     }

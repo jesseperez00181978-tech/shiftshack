@@ -1,3 +1,4 @@
+begin;
 do $grants$
 begin
  assert not has_table_privilege('anon','public.shiftstack_sandbox_invoices','select');
@@ -66,4 +67,50 @@ begin
  assert (select count(*)=2 from public.shiftstack_sandbox_payment_adjustment_events where quote_id=q);
 end $test$;
 select 'booking, approval, invoice replay, refund, late event and dispute passed' as outcome;
+-- Run against the in-memory test fixture after sandbox-ledger.sql.
+do $$
+begin
+  assert not has_table_privilege('authenticated','public.shiftstack_sandbox_event_bindings','select');
+  assert not has_table_privilege('anon','public.shiftstack_sandbox_event_bindings','insert');
+  assert not has_function_privilege('authenticated','public.shiftstack_record_sandbox_event(text,text,text,text,text,bigint,jsonb,boolean)','execute');
+  assert not has_function_privilege('anon','public.shiftstack_record_sandbox_event(text,text,text,text,text,bigint,jsonb,boolean)','execute');
+end $$;
+set role service_role;
+do $$
+declare
+  invoice public.shiftstack_sandbox_invoices%rowtype;
+  details jsonb := '{"invoice_id":"in_test","status":"paid","total":15000,"amount_paid":15000,"fee":1000,"currency":"usd","paid_out_of_band":false}';
+  adj jsonb := '{"payment_intent_id":"pi_test","object_id":"re_part","amount_cents":2500,"object_status":"succeeded"}';
+  result jsonb;
+  q text;
+  acct text;
+begin
+  select * into strict invoice from public.shiftstack_sandbox_invoices where stripe_invoice_id='in_test';
+  q:=invoice.quote_id;
+  acct:=invoice.contractor_account_id;
+  assert public.shiftstack_record_sandbox_event('evt_test',q,'invoice.paid',acct,repeat('a',64),1797000000,details,true) ? 'conflict';
+  assert public.shiftstack_record_sandbox_event('evt_new',q,'invoice.paid',null,repeat('a',64),1797000000,details,false) ? 'conflict';
+  assert public.shiftstack_record_sandbox_event('evt_new',q,'invoice.paid',acct,repeat('a',64),1797000000,details,true) ? 'conflict';
+  for i in 1..2 loop
+    result:=public.shiftstack_record_sandbox_event('evt_new',q,'invoice.paid',acct,repeat('a',64),1797000000,details,i=2);
+    assert (result->>'duplicate')::boolean=(i=2) and result->>'status'='review_required';
+  end loop;
+  assert public.shiftstack_record_sandbox_event('evt_new',q,'invoice.paid',acct,repeat('b',64),1797000000,details,true) ? 'conflict';
+  assert public.shiftstack_record_sandbox_event('evt_new',q,'refund.created',acct,repeat('a',64),1797000001,adj,false) ? 'conflict';
+  begin
+    perform public.shiftstack_record_sandbox_event('evt_adjust',q,'refund.created',acct,repeat('c',64),1797000001,adj||'{"payment_intent_id":"pi_bad"}',false);
+    raise exception 'unexpected accept';
+  exception when others then if sqlerrm <> 'Adjustment routing mismatch' then raise; end if; end;
+  assert not exists(select from public.shiftstack_sandbox_event_bindings where event_id='evt_adjust');
+  for i in 1..2 loop
+    result:=public.shiftstack_record_sandbox_event('evt_adjust',q,'refund.created',acct,repeat('c',64),1797000001,adj,false);
+    assert (result->>'duplicate')::boolean=(i=2);
+  end loop;
+  assert public.shiftstack_record_sandbox_event('evt_adjust',q,'refund.created',acct,repeat('d',64),1797000001,adj,false) ? 'conflict';
+  assert (select count(*)=2 from public.shiftstack_sandbox_event_bindings);
+  assert (select count(*)=1 from public.shiftstack_sandbox_payment_adjustment_events where event_id='evt_adjust');
+  assert (select count(*)=1 from public.shiftstack_stripe_receipts where event_id='evt_new');
+  assert (select status='review_required' from public.shiftstack_sandbox_invoices where quote_id=q);
+end $$;
+reset role;
 rollback;

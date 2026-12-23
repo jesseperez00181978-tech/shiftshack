@@ -1,10 +1,9 @@
+import { paymentMode } from '../lib/sandbox-mode.mjs';
 import {STRIPE_V2_VERSION, accountPath, merchantReady, sandboxMerchant} from '../lib/sandbox-merchant.mjs';
 import { validateQuote } from '../lib/contractor-invoice.mjs';
 
 // Signed-in job-owner-only, single-use sandbox invoices for real-world services.
 // Verify the Supabase access token on the server, never trust the client user object.
-const BETA_BRANCH = 'feature/shiftstack-marketplace-stripe-integration-20261215';
-
 async function authenticatedOwner(header) {
   if (typeof header !== 'string' || header.length > 4096
       || !/^Bearer [A-Za-z0-9_.-]+$/.test(header)) return null;
@@ -12,23 +11,12 @@ async function authenticatedOwner(header) {
     headers: {
       apikey: process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY,
       Authorization: header
-    }, cache: 'no-store'
+    }, cache: 'no-store', redirect: 'error'
   });
   if (!response.ok) return null;
   const user = await response.json().catch(() => null);
   if (!user?.email_confirmed_at || user.is_anonymous || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(user?.id || '') || typeof user?.email !== 'string') return null;
   return { id: user.id, email: user.email.trim().toLowerCase() };
-}
-
-function sandboxReady() {
-  return process.env.VERCEL_ENV === 'preview'
-    && process.env.VERCEL_GIT_COMMIT_REF === BETA_BRANCH
-    && process.env.CONTRACTOR_PAYMENTS_ENABLED === 'true'
-    && process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED === 'true'
-    && /^sk_test_/.test(process.env.STRIPE_SECRET_KEY || '')
-    && !!process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY
-    && /^[a-f0-9]{64}$/.test(process.env.SHIFTSTACK_LEDGER_TOKEN || '')
-    && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(process.env.SHIFTSTACK_SUPABASE_URL || '');
 }
 
 async function stripeRequest(path, params, idem, account) {
@@ -86,7 +74,7 @@ async function ledgerRequest(action, body) {
   const target = process.env.SHIFTSTACK_SUPABASE_URL +
     '/functions/v1/shiftstack-sandbox-payments/' + action;
   const response = await fetch(target, {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: {
       Authorization: 'Bearer ' + process.env.SHIFTSTACK_LEDGER_TOKEN,
       'Content-Type': 'application/json'
@@ -110,7 +98,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST' });
 
   // No production deployment, non-beta preview, live key or untracked invoice.
-  if (!sandboxReady()) {
+  if (paymentMode() !== 'direct') {
     return res.status(503).json({ error: 'Sandbox contractor invoicing is not configured' });
   }
   let owner;
@@ -137,7 +125,6 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Customer billing email must match your signed-in job-owner account.' });
     }
 
-    if (process.env.SHIFTSTACK_DIRECT_SANDBOX !== 'true') return res.status(503).json({error:'Direct charges disabled'});
     // Verify that the preview key belongs to the exact connected Stripe
     // sandbox, not the similarly named LIVE platform or a different test account.
     // Every step below is read-only until the durable ledger reservation.

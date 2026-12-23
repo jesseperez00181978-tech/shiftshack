@@ -33,3 +33,17 @@ The sandbox migration and version 9 of the sandbox payment function are deployed
 - A hosted transaction with synthetic data tested invoice reservation, the fee rule, duplicate payment events, a refund and a late payment event. It was rolled back. The deployed gateway rejected unsigned deliveries and unauthorized reservations.
 - Stripe currently has only the platform webhook in this sandbox. Direct-charge testing requires a separate connected-account event destination at the sandbox function's `/connect-webhook` route, its own `STRIPE_CONNECT_WEBHOOK_SECRET` and a test-only `SHIFTSTACK_STRIPE_TEST_KEY` in the Edge secret store. Verify signed delivery and duplicate handling before enabling the dedicated payment test flow. Keep checkout off in this messaging preview.
 - A new Stripe-connected test payment, refund and dispute still need an end-to-end run. The automated payment scenarios use simulated Stripe responses. The linked test merchant matched the worker and onboarding record, but no contractor was activated for invoicing.
+
+## Private testing update · December 23, afternoon
+
+In **Work → My Work**, assigned jobs still have participant messaging. The booking preview now explains that payments are off. It no longer opens unavailable setup and invoice screens. The installed Play app is unchanged. A different preview address has separate local storage. Keep the existing installation and its data.
+
+The payment test build uses the same access checks on the server and the job cards. Checking onboarding before starting it leaves the contractor free to start later. A paid Stripe invoice no longer displays a payment link. It remains pending until ShiftStack has a matching signed receipt, an intact charge and no refund or dispute hold. An unavailable invoice service cannot authorize a second invoice.
+
+The isolated payment handler checks the signed event against a stored digest and invoice. It accepts identical retries after a refund without collecting again. Conflicting or older unbound event IDs require review. The database stores the digest without storing the customer's raw event. The fee stays at 10% of labor only.
+
+### Verification and deployment boundaries
+
+- Run the Node, PostgreSQL and Chromium checks above. The disposable test in `bash tests/start-sandbox-postgrest.sh` uses Linux x86-64, PostgreSQL tools, PostgREST and synthetic Stripe and Auth responses. It covers simultaneous invoice creation, the $100 labor plus $50 materials case, a $10 platform fee, signed delivery, a partial refund, repeated delivery and a dispute.
+- The new database migration and matching Edge code are for a separate payment sandbox. They have not been deployed to the shared booking project. Apply the migration before the matching Edge code on the isolated project. The payment branch requires `SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF` to match its own test project URL. The shared booking project is rejected.
+- Keep direct checkout off until a separate connected-account event destination, its own signing secret and a restricted test key are installed in the isolated backend and real sandbox delivery is verified. No live launch, payment, signing or Play submission is included.

@@ -40,7 +40,7 @@
       const response = await fetch("/api/shiftstack-backend-config", { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (response.ok && data.ready && data.url && data.publishableKey) {
-        config = { url: data.url, key: data.publishableKey };
+        config = { url: data.url, key: data.publishableKey, contractorPayments: data.contractorPayments };
       }
     } catch {}
     return config;
@@ -279,6 +279,7 @@
 
   window.ShiftStackBackend = {
     init: loadConfig,
+    paymentMode: () => config?.contractorPayments || "off",
     isConfigured: () => !!config,
     session: readSession,
     accessToken: async () => (await refreshSessionIfNeeded())?.access_token || null,

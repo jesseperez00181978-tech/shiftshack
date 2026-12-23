@@ -20,8 +20,8 @@ const json=(data,status=200)=>Response.json(data,{status});
 test('direct invoice is scoped, fee excludes materials, duplicate request cannot create a second invoice',async t=>{
   Object.assign(process.env,{VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feature/shiftstack-marketplace-stripe-integration-20261215',
     CONTRACTOR_PAYMENTS_ENABLED:'true',SHIFTSTACK_MARKETPLACE_LIVE_ENABLED:'true',SHIFTSTACK_DIRECT_SANDBOX:'true',
-    STRIPE_SECRET_KEY:'sk_test_fake',SHIFTSTACK_SUPABASE_URL:'https://sandbox.supabase.co',
-    SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'fake',SHIFTSTACK_LEDGER_TOKEN:'a'.repeat(64)});
+    STRIPE_SECRET_KEY:'sk_test_fake',SHIFTSTACK_SUPABASE_URL:'https://isolatedsandbox12345.supabase.co',
+    SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_fake',SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF:'isolatedsandbox12345',SHIFTSTACK_LEDGER_TOKEN:'a'.repeat(64)});
   let reserved=false, recorded=false, enabled=false;
   const keys=new Set();
   t.mock.method(globalThis,'fetch',async (url,options)=>{
@@ -78,7 +78,8 @@ test('direct invoice is scoped, fee excludes materials, duplicate request cannot
 
 test('Connect webhook checks signature, account, settlement, receipt replay and adjustment identity',async t=>{
   let serve,receipt=false,fee=1000,disputed=false,conflict=false,settlements=0,malformed=false;
-  const secret='whsec_secret',events=new Set();
+  const secret='whsec_secret',events=new Set(),bindings=new Map();
+  const created=Math.floor(Date.now()/1000);
   const env={SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'fake',STRIPE_WEBHOOK_SECRET:'whsec_platform',STRIPE_CONNECT_WEBHOOK_SECRET:secret,SHIFTSTACK_STRIPE_TEST_KEY:'sk_test_test'};
   const source=readFileSync('supabase/functions/shiftstack-sandbox-payments/index.ts','utf8');
   new Function('Deno',source)({serve:fn=>{serve=fn},env:{get:key=>env[key]}});
@@ -95,21 +96,22 @@ test('Connect webhook checks signature, account, settlement, receipt replay and 
       return json({...pi,application_fee_amount:fee,amount_received:15000,status:'succeeded',
         latest_charge:{disputed,refunded:false,amount_refunded:0,status:'succeeded',payment_intent:pi.id,livemode:false,paid:true,captured:true,currency:'usd',amount:15000,application_fee_amount:1000}});
     }
-    if(url.includes('apply_invoice_event')){
+    if(url.endsWith('/rpc/shiftstack_record_sandbox_event')){
+      const {p_event_id:id,p_event_type:type,p_digest:digest,p_replay_only:replay}=JSON.parse(opt.body);
+      assert.match(digest,/^[0-9a-f]{64}$/);
       if(malformed)return json({status:'unknown',duplicate:false});
-      const duplicate=receipt;receipt=true;return json({duplicate,status:'paid'});
-    }
-    if(url.includes('adjustment_events')){
-      if(!opt.body)return json([...events].map(event_id=>({event_id})));
-      const id=JSON.parse(opt.body).event_id;
-      if(events.has(id))return json([]);
-      events.add(id);return json([{}]);
+      const prior=bindings.get(id);
+      if(conflict || (prior && prior!==digest) || (replay && !prior))return json({conflict:true});
+      if(type==='invoice.paid')receipt=true;
+      else events.add(id);
+      bindings.set(id,digest);
+      return json({duplicate:!!prior,status:events.size?'review_required':'paid'});
     }
     throw Error(url);
   });
   const send=async(extra={},key=secret,path='connect-webhook')=>{
     const now=Math.floor(Date.now()/1000);
-    const body=JSON.stringify({id:'evt_paid',type:'invoice.paid',created:now,account,livemode:false,
+    const body=JSON.stringify({id:'evt_paid',type:'invoice.paid',created,account,livemode:false,
       data:{object:{...inv,status:'paid',amount_paid:15000}},...extra});
     const signature=createHmac('sha256',key).update(now+'.'+body).digest('hex');
     return serve(new Request('https://db.invalid/'+path,{method:'POST',body,headers:{'stripe-signature':'t='+now+',v1='+signature}}));
@@ -136,6 +138,11 @@ test('Connect webhook checks signature, account, settlement, receipt replay and 
   assert.equal(events.size,2);
   const before=settlements;
   assert.deepEqual(await (await send()).json(),{received:true,duplicate:true,status:'review_required'});
+  assert.equal((await send({data:{object:{...inv,status:'paid',amount_paid:14999}}})).status,409);
+  assert.equal((await send({pending_webhooks:2})).status,200);
+  assert.equal((await send({id:'evt_refund',type:'refund.created',data:{object:{
+    object:'refund',id:'re_test',payment_intent:pi.id,amount:4999,currency:'usd',status:'pending'
+  }}})).status,409);
   conflict=true;assert.equal((await send()).status,409);conflict=false;
   assert.equal(settlements,before);
   row.charge_model='destination';
@@ -143,7 +150,9 @@ test('Connect webhook checks signature, account, settlement, receipt replay and 
   row.status='review_required';
   delete env.SHIFTSTACK_STRIPE_TEST_KEY;
   const legacy=await send({account:undefined},'whsec_platform','webhook');
-  assert.deepEqual(await legacy.json(),{received:true,duplicate:true,status:'review_required'});
+  assert.equal(legacy.status,409); // Same ID under a different scope.
+  bindings.clear();
+  assert.equal((await send({account:undefined},'whsec_platform','webhook')).status,409);
   assert.equal(settlements,before);
 });
 

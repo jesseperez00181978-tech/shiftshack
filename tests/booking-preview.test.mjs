@@ -13,6 +13,7 @@ test('booking test flag requires preview, approved branch and publishable key',(
     SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_dummy'});
   const check=()=>config({method:'GET'},{setHeader(){},status(){return this},json(data){return data.ready}});
   assert.equal(check(),true);
+  assert.equal(config({method:"GET"},{setHeader(){},status(){return this},json(x){return x.contractorPayments}}),"off");
   for(const [key,value] of Object.entries({VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main',
     SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'sb_secret_dummy',SHIFTSTACK_PRIVATE_BOOKING_TEST:'false'})){
     const old=env[key];env[key]=value;assert.equal(check(),false);env[key]=old;

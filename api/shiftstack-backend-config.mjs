@@ -1,3 +1,4 @@
+import { paymentMode } from '../lib/sandbox-mode.mjs';
 export default function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only.' });
@@ -19,7 +20,7 @@ export default function handler(req, res) {
     });
   }
 
-  if (!url || !publishableKey) {
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url) || !publishableKey.startsWith('sb_publishable_')) {
     return res.status(503).json({
       ready: false,
       error: 'ShiftStack marketplace backend is not configured yet.'
@@ -29,6 +30,7 @@ export default function handler(req, res) {
   return res.status(200).json({
     ready: true,
     url,
-    publishableKey
+    publishableKey,
+    contractorPayments: paymentMode()
   });
 }

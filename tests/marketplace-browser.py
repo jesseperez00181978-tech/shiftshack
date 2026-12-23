@@ -14,7 +14,7 @@ def respond(route,role):
         return route.fulfill(path=root/path,content_type='text/html')
     if path=='shiftstack-backend.js':
         return route.fulfill(content_type='text/javascript',body="""window.ShiftStackBackend={
-        accessToken:async()=>'%s',currentUser:()=>({email:'owner@example.com'})}"""%role)
+        init:async()=>{},paymentMode:()=>window.previewMode||'direct',accessToken:async()=>'%s',currentUser:()=>({email:'owner@example.com'})}"""%role)
     if path=='api/stripe-sandbox-check':
         return route.fulfill(json={'status':'correct_stripe_sandbox_account'})
     if not path.startswith('api/'): return route.abort()
@@ -31,7 +31,7 @@ def respond(route,role):
         return route.fulfill(json=dict(state,role=role))
     assert role=='owner'
     if path=='api/contractor-invoice-status':
-        return route.fulfill(json=state.get('invoice',{}),status=200 if 'invoice' in state else 404)
+        return route.fulfill(json=state.get('invoice',{'status':'not_found'}),status=200 if 'invoice' in state else 404)
     assert path=='api/contractor-invoice' and state['approved'] and 'invoice' not in state
     assert body['laborUsd']=='100.00' and body['materialsUsd']=='50.00'
     state['invoice']=dict(sandbox=True,status='open',invoiceId='in_test',invoiceUrl='https://invoice.stripe.com/i/test')
@@ -64,6 +64,19 @@ with sync_playwright() as pw:
     owner.reload()
     owner.wait_for_selector('#invoice-link')
     assert owner.is_disabled('#submit')
+    state['invoice'].update(status='paid',paymentVerified=False)
+    owner.reload()
+    owner.get_by_text('Waiting for ShiftStack',exact=False).wait_for()
+    assert owner.is_disabled('#submit') and not owner.is_visible('#invoice-link')
+    state['invoice'].update(paymentVerified=True)
+    owner.reload()
+    owner.get_by_text('Test payment confirmed',exact=False).wait_for()
+    assert not owner.is_visible('#invoice-link')
+    for p in [worker,owner]:
+        p.add_init_script("window.previewMode='off'")
+        p.reload()
+        p.get_by_text('off in this preview',exact=False).wait_for()
+        assert not p.is_visible('#form') and not p.is_visible('#worker') and not p.is_visible('#invoice-link')
     assert not errors,errors
     print('PASS contractor quote, customer approval, labor fee, invoice creation and recovery across two simulated sessions')
     billing=browser.new_page()

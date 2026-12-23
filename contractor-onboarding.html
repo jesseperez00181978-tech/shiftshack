@@ -1,24 +1,48 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>ShiftStack | Sandbox contractor workflow</title><style>
 :root{color-scheme:dark;font:16px system-ui;background:#101520;color:#f4f7ff}*{box-sizing:border-box}body{margin:0;padding:18px}main{max-width:620px;margin:auto}section{background:#192230;border:1px solid #37435a;border-radius:16px;padding:20px;margin:14px 0}h1{font-size:1.5rem}h2{font-size:1.15rem}p{line-height:1.5;color:#c6d1e2}button,input,textarea{font:inherit;width:100%;padding:12px;border-radius:9px;margin:6px 0}button{background:#71daec;color:#06111b;border:0;font-weight:700}button:disabled{opacity:.5}input,textarea{background:#101520;border:1px solid #53617b;color:white}label{display:block;margin-top:10px}a{color:#8ae9fa}#status{overflow-wrap:anywhere}pre{white-space:pre-wrap;font:inherit}small{color:#acb8cb}[hidden]{display:none!important}</style></head><body><main>
-<a href="/">Return to ShiftStack</a><h1>Contractor payment setup</h1><p>Private sandbox only. Use Stripe's test information, not real bank or identity details. No real money moves. New quote and invoice creation is paused while direct-charge payments are migrated.</p>
+<a href="/?screen=work">Return to Work</a><h1>Contractor payment setup</h1><p>Private sandbox only. Use only Stripe test information. No real money moves.</p><p id="mode" hidden>Test quotes and invoices are paused. You can check your Stripe setup here.</p>
 <section><p id="status" role="status" aria-live="polite">Checking your signed-in job…</p><button id="reload" type="button">Refresh status</button></section>
-<section id="worker" hidden><h2>1. Contractor onboarding</h2><p id="verification"></p><button id="start">Start / resume Stripe onboarding</button><button id="check">Check Stripe verification</button><p id="onboardingFeedback" role="status" aria-live="polite" style="overflow-wrap:anywhere"></p><a id="continueStripe" rel="noreferrer" hidden>Continue to Stripe onboarding</a><form id="proposal" hidden><h2>2. Submit your agreed service quote</h2><p>One immutable quote per assigned sandbox job. Review before sending; changes require operator review.</p><label>Service description<textarea id="description" minlength="5" maxlength="200" required></textarea></label><label>Labor USD<input id="labor" required inputmode="decimal" placeholder="95.00"></label><label>Materials USD<input id="materials" inputmode="decimal" placeholder="0.00"></label><button type="submit">Submit quote for customer approval</button></form></section>
+<section id="worker" hidden><h2>1. Contractor onboarding</h2><p id="verification"></p><button id="start">Start / resume Stripe onboarding</button><button id="check">Check Stripe verification</button><p id="onboardingFeedback" role="status" aria-live="polite" style="overflow-wrap:anywhere"></p><a id="continueStripe" rel="noreferrer" hidden>Continue to Stripe onboarding</a><form id="proposal" hidden><h2>2. Submit your agreed service quote</h2><p>One immutable quote per assigned sandbox job. Review before sending. Changes require operator review.</p><label>Service description<textarea id="description" minlength="5" maxlength="200" required></textarea></label><label>Labor USD<input id="labor" required inputmode="decimal" placeholder="95.00"></label><label>Materials USD<input id="materials" inputmode="decimal" placeholder="0.00"></label><button type="submit">Submit quote for customer approval</button></form></section>
 <section id="quote" hidden><h2>Service quote</h2><pre id="quoteText"></pre><p id="approval"></p><button id="approve" hidden>Approve this exact test quote</button><a id="invoice" hidden>Open approved sandbox invoice</a></section>
 </main><script src="/shiftstack-backend.js"></script><script>
 const $=id=>document.getElementById(id),postId=new URL(location.href).searchParams.get('postId')||'';let state=null,busy=false;
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
 async function call(action,data={}){const token=await ShiftStackBackend.accessToken();if(!token)throw Error('Sign in from ShiftStack Work, then reopen this assigned job.');const r=await fetch('/api/contractor-workflow',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({postId,action,...data})});const x=await r.json();if(!r.ok)throw Error(x.error||'Sandbox workflow unavailable.');return x}
-function render(s){state=s;$('worker').hidden=s.role!=='worker';$('verification').textContent=s.contractorVerified?'Stripe sandbox account verified.':'Onboarding is required before submitting a quote.';$('proposal').hidden=s.directChargeMigration||!s.contractorVerified||!!s.quote;$('start').disabled=busy||!!s.contractorVerified;$('quote').hidden=!s.quote;$('approve').hidden=s.directChargeMigration||s.role!=='owner'||!!s.approved||!s.quote;$('invoice').hidden=s.directChargeMigration||s.role!=='owner'||!s.approved||!s.account;
+function render(s){state=s;$('mode').hidden=!s.directChargeMigration;$('worker').hidden=s.role!=='worker';$('verification').textContent=s.contractorVerified?'Stripe sandbox account verified.':'Onboarding is required before submitting a quote.';$('proposal').hidden=s.directChargeMigration||!s.contractorVerified||!!s.quote;$('start').disabled=busy||!!s.contractorVerified;$('quote').hidden=!s.quote;$('approve').hidden=s.directChargeMigration||s.role!=='owner'||!!s.approved||!s.quote;$('invoice').hidden=s.directChargeMigration||s.role!=='owner'||!s.approved||!s.account;
 if(s.quote){const q=s.quote,fee=Math.floor((q.labor*1000+5000)/10000);$('quoteText').textContent=q.description+'\nLabor: '+money(q.labor)+'\nMaterials: '+money(q.materials)+'\nCustomer total: '+money(q.labor+q.materials)+'\nShiftStack fee: '+money(fee)+'\nContractor gross: '+money(q.labor+q.materials-fee)+'\nReference: '+q.id;$('approval').textContent=s.approved?'Approved by the signed-in customer.':'Awaiting customer approval.'}
-if(!$('invoice').hidden)$('invoice').href='/contractor-payments.html?postId='+encodeURIComponent(postId);
+if($('invoice').hidden)$('invoice').removeAttribute('href');
+else $('invoice').href='/contractor-payments.html?postId='+encodeURIComponent(postId);
 $('status').textContent='Assigned job verified. You are the '+(s.role==='owner'?'customer':'contractor')+'.'+(s.role==='owner'&&!s.quote?' Waiting for the contractor to submit a quote.':'')}
-async function refresh(){render(await call('status'))}
+async function refresh(){
+  try { render(await call('status')); }
+  catch (e) { clearPrivateView(); throw e; }
+}
 async function run(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){const msg=e.message||'Unable to complete safely.';$('status').textContent=msg;$('onboardingFeedback').textContent=msg;}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(state?.contractorVerified)$('start').disabled=true}}
 $('reload').onclick=()=>run(refresh);
 $('start').onclick=()=>run(async()=>{$('continueStripe').hidden=true;$('onboardingFeedback').textContent='Contacting Stripe sandbox…';const r=await call('start');if(r.onboardingUrl){const u=new URL(r.onboardingUrl);if(u.protocol!=='https:'||!['connect.stripe.com','accounts.stripe.com'].includes(u.hostname)||u.username||u.password)throw Error('Invalid Stripe link.');$('continueStripe').href=u.href;$('continueStripe').hidden=false;$('onboardingFeedback').textContent='Stripe is ready. If it does not open automatically, tap Continue to Stripe onboarding.';location.assign(u.href);return}await refresh();$('onboardingFeedback').textContent=r.message||'Verification checked.'});
 $('check').onclick=()=>run(async()=>{const r=await call('check');await refresh();$('status').textContent=r.message||'Verification checked.'});
 $('proposal').onsubmit=e=>{e.preventDefault();run(async()=>{if(!confirm('Submit this exact test quote? It cannot be edited without operator review.'))return;render(await call('propose',{description:$('description').value,labor:$('labor').value.trim(),materials:$('materials').value.trim()||'0'}))})};
 $('approve').onclick=()=>run(async()=>{if(!state?.quote||!confirm('Approve this exact sandbox quote? No payment will be made yet.'))return;render(await call('approve',{quoteId:state.quote.id}))});
-run(refresh);
+function clearPrivateView(){
+  state=null;
+  for(const id of ['worker','quote','continueStripe','invoice','mode'])$(id).hidden=true;
+  for(const id of ['quoteText','approval','verification','onboardingFeedback'])$(id).textContent='';
+  for(const id of ['invoice','continueStripe'])$(id).removeAttribute('href');
+  $('proposal').reset();
+}
+window.addEventListener('shiftstack-account-changed',()=>{
+  clearPrivateView();
+  location.replace('/?screen=work');
+});
+async function openSetup(){
+  await ShiftStackBackend.init();
+  if (!['setup','direct'].includes(ShiftStackBackend.paymentMode())) {
+    $('status').textContent='Contractor payments are off in this preview. Return to Work to message about your job.';
+    $('reload').hidden=true;
+    return;
+  }
+  await refresh();
+}
+run(openSetup);
 </script></body></html>

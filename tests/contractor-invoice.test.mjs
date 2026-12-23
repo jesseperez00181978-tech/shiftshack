@@ -48,7 +48,7 @@ test('token comparison helper accepts exact token only', () => {
 import handler from '../api/contractor-invoice.mjs';
 
 test('invoice endpoint rejects unsafe environments and invalid requests without contacting Stripe', async () => {
-  const names = ['VERCEL_ENV', 'VERCEL_GIT_COMMIT_REF', 'CONTRACTOR_PAYMENTS_ENABLED', 'STRIPE_SECRET_KEY', 'SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY', 'SHIFTSTACK_LEDGER_TOKEN', 'SHIFTSTACK_SUPABASE_URL', 'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED'];
+  const names = ['SHIFTSTACK_DIRECT_SANDBOX','SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF','VERCEL_ENV','VERCEL_GIT_COMMIT_REF', 'CONTRACTOR_PAYMENTS_ENABLED', 'STRIPE_SECRET_KEY', 'SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY', 'SHIFTSTACK_LEDGER_TOKEN', 'SHIFTSTACK_SUPABASE_URL', 'SHIFTSTACK_MARKETPLACE_LIVE_ENABLED'];
   const original = Object.fromEntries(names.map(name => [name, process.env[name]]));
   const originalFetch = globalThis.fetch;
   let stripeCalls = 0;
@@ -73,14 +73,14 @@ test('invoice endpoint rejects unsafe environments and invalid requests without 
   };
   try {
     Object.assign(process.env, {
-      VERCEL_ENV: 'preview',
+      VERCEL_ENV: 'preview',SHIFTSTACK_DIRECT_SANDBOX: 'true',
       VERCEL_GIT_COMMIT_REF: 'feature/shiftstack-marketplace-stripe-integration-20261215',
       CONTRACTOR_PAYMENTS_ENABLED: 'true',
       SHIFTSTACK_MARKETPLACE_LIVE_ENABLED: 'true',
       STRIPE_SECRET_KEY: 'sk_test_dummy',
-      SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_dummy',
+      SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_dummy',SHIFTSTACK_PAYMENT_SANDBOX_PROJECT_REF:'isolatedsandbox12345',
       SHIFTSTACK_LEDGER_TOKEN: 'a'.repeat(64),
-      SHIFTSTACK_SUPABASE_URL: 'https://sandbox-id.supabase.co'
+      SHIFTSTACK_SUPABASE_URL: 'https://isolatedsandbox12345.supabase.co'
     });
     for (const env of ['production', 'development', 'unknown', undefined]) {
       if (env === undefined) delete process.env.VERCEL_ENV;

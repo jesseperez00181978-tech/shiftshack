@@ -1,19 +1,18 @@
+import { paymentMode } from '../lib/sandbox-mode.mjs';
 import {ACCOUNT_INCLUDE, STRIPE_V2_VERSION, accountPath, merchantReady, sandboxMerchant} from '../lib/sandbox-merchant.mjs';
 // Private US sandbox only; no live payments or public account creation.
-const BRANCH='feature/shiftstack-marketplace-stripe-integration-20261215';
 const PLATFORM='acct_1UVdbiIdIRk55qfJ';
-const SUPABASE='https://pvhidpvbsjubrngtharl.supabase.co';
+const backend = () => process.env.SHIFTSTACK_SUPABASE_URL;
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
 const acct=v=>typeof v==='string'&&/^acct_[A-Za-z0-9]{8,}$/.test(v);
-const ready=()=>process.env.VERCEL_ENV==='preview'&&process.env.VERCEL_GIT_COMMIT_REF===BRANCH&&process.env.CONTRACTOR_PAYMENTS_ENABLED==='true'&&process.env.SHIFTSTACK_MARKETPLACE_LIVE_ENABLED==='true'&&/^sk_test_/.test(process.env.STRIPE_SECRET_KEY||'')&&process.env.SHIFTSTACK_SUPABASE_URL===SUPABASE&&!!process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY&&/^[a-f0-9]{64}$/.test(process.env.SHIFTSTACK_LEDGER_TOKEN||'');
 class WorkflowError extends Error {constructor(message,status=409){super(message);this.status=status}}
 async function actor(header){
  if(typeof header!=='string'||header.length>4096||!/^Bearer [A-Za-z0-9_.-]+$/.test(header))return null;
- const r=await fetch(SUPABASE+'/auth/v1/user',{headers:{apikey:process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY,Authorization:header},cache:'no-store'});
+ const r=await fetch(backend()+'/auth/v1/user',{headers:{apikey:process.env.SHIFTSTACK_SUPABASE_PUBLISHABLE_KEY,Authorization:header},redirect:'error',cache:'no-store'});
  if(!r.ok)return null;const u=await r.json();return uuid(u.id)&&u.email_confirmed_at&&!u.is_anonymous&&typeof u.email==='string'&&u.email.length<=254?{id:u.id,email:u.email}:null;
 }
 async function workflow(userId,postId,action,data={}){
- const r=await fetch(SUPABASE+'/functions/v1/shiftstack-sandbox-payments/workflow',{method:'POST',headers:{Authorization:'Bearer '+process.env.SHIFTSTACK_LEDGER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({userId,postId,action,data})});
+ const r=await fetch(backend()+'/functions/v1/shiftstack-sandbox-payments/workflow',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+process.env.SHIFTSTACK_LEDGER_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({userId,postId,action,data})});
  const x=await r.json().catch(()=>({}));if(!r.ok){if(r.status===409&&typeof x.error==='string')throw new WorkflowError(x.error);throw new WorkflowError('Sandbox workflow unavailable.',503)}return x;
 }
 async function stripe(path,params,key){
@@ -22,7 +21,7 @@ async function stripe(path,params,key){
  const headers={Authorization:'Bearer '+process.env.STRIPE_SECRET_KEY};if(v2)headers['Stripe-Version']=STRIPE_V2_VERSION;
  if(key)headers['Idempotency-Key']=key;
  if(params)headers['Content-Type']=v2?'application/json':'application/x-www-form-urlencoded';
- const r=await fetch('https://api.stripe.com'+(v2?path:'/v1'+path),{method:params?'POST':'GET',headers,body:params?(v2?JSON.stringify(params):new URLSearchParams(params).toString()):undefined,cache:'no-store'});
+ const r=await fetch('https://api.stripe.com'+(v2?path:'/v1'+path),{method:params?'POST':'GET',headers,body:params?(v2?JSON.stringify(params):new URLSearchParams(params).toString()):undefined,redirect:'error',cache:'no-store'});
  const x=await r.json().catch(()=>({}));
  if(!r.ok){
   const step=path==='/v2/core/accounts'?'account creation':path==='/v2/core/account_links'?'onboarding link creation':path==='/account'?'platform verification':'account verification';
@@ -44,7 +43,7 @@ function callback(postId){const host=process.env.VERCEL_URL||'';if(!/^shiftshack
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('Allow','POST');
  if(req.method!=='POST')return res.status(405).json({error:'POST only'});
- if(!ready())return res.status(503).json({error:'Sandbox workflow disabled on this deployment.'});
+ if(paymentMode()==="off")return res.status(503).json({error:'Sandbox workflow disabled on this deployment.'});
  try{
  const identity=await actor(req.headers.authorization);if(!identity)return res.status(401).json({error:'Sign in with a confirmed ShiftStack test account.'});const user=identity.id;
  if(!String(req.headers['content-type']||'').startsWith('application/json'))return res.status(415).json({error:'JSON required'});
@@ -52,8 +51,8 @@ export default async function handler(req,res){
  let input;try{input=typeof req.body==='string'?JSON.parse(req.body):req.body}catch{return res.status(400).json({error:'Invalid JSON'})}
  if(!input||JSON.stringify(input).length>8192||!uuid(input.postId)||!['status','start','check','propose','approve'].includes(input.action))return res.status(400).json({error:'Invalid workflow request'});
  const {postId,action}=input;const status=await workflow(user,postId,'status');
- if(action==='status')return res.status(200).json({...status,directChargeMigration:process.env.SHIFTSTACK_DIRECT_SANDBOX!=='true'});
- if(process.env.SHIFTSTACK_DIRECT_SANDBOX!=='true' && (action==='approve'||action==='propose'))return res.status(409).json({error:'Quote and invoice creation are paused while direct-charge reconciliation is migrated.'});
+ if(action==='status')return res.status(200).json({...status,directChargeMigration:paymentMode()!=='direct'});
+ if(paymentMode()!=='direct' && (action==='approve'||action==='propose'))return res.status(409).json({error:'Quotes and invoices are paused in this preview.'});
  if(action==='approve'){if(status.role!=='owner'||!status.quote||input.quoteId!==status.quote.id)return res.status(403).json({error:'Only the job owner may approve the displayed quote.'});return res.status(200).json(await workflow(user,postId,'approve',{quoteId:input.quoteId}))}
  if(status.role!=='worker')return res.status(403).json({error:'Only the assigned contractor may perform this action.'});
  if(action==='propose'){
@@ -62,11 +61,12 @@ export default async function handler(req,res){
  return res.status(200).json(await workflow(user,postId,'propose',{labor,materials,description}));
  }
  const platform=await stripe('/account');if(platform.id!==PLATFORM)throw new WorkflowError('Wrong Stripe sandbox account.',503);
- const session=await workflow(user,postId,'begin');if(!uuid(session.nonce))throw new WorkflowError('Onboarding reservation unavailable.',503);
+ const session=await workflow(user,postId,action==='check'?'inspect':'begin');
+ if(action==='check' && !session.account)return res.status(200).json({ready:false,message:'Start contractor onboarding first.'});
+ if(!uuid(session.nonce))throw new WorkflowError('Onboarding reservation unavailable.',503);
  let account;
  if(session.account){if(!acct(session.account))throw new WorkflowError('Account binding invalid.');account=await stripe(accountPath(session.account))}
  else{
- if(action==='check')return res.status(200).json({ready:false,message:'Start contractor onboarding first.'});
  const created=Date.parse(session.createdAt);if(!Number.isFinite(created)||Date.now()-created>20*3600000||created>Date.now()+60000)throw new WorkflowError('Expired onboarding reservation. Operator review required; no new account created.');
  // Stable idempotency key within Stripe retention window. Never accept an account ID from a client.
  account=await stripe('/v2/core/accounts',{contact_email:identity.email,dashboard:'full',identity:{country:'us'},defaults:{responsibilities:{fees_collector:'stripe',losses_collector:'stripe'}},configuration:{merchant:{capabilities:{card_payments:{requested:true}}}},metadata:{shiftstack_v2_worker_id:user,shiftstack_v2_onboarding_nonce:session.nonce},include:ACCOUNT_INCLUDE},'shiftstack-sandbox-v2-onboard-'+session.nonce);
@@ -75,12 +75,12 @@ export default async function handler(req,res){
  }
  if(!accountMatches(account,user,session))throw new WorkflowError('Stripe account does not belong to this onboarding reservation.');
  if(merchantReady(account)){
- if(process.env.SHIFTSTACK_DIRECT_SANDBOX==='true'){
+ if(paymentMode()==='direct'){
    const result=await workflow(user,postId,'verify',{account:account.id});
    if(result.verified!==true)throw new WorkflowError('Account verification requires review.');
    return res.status(200).json({ready:true,message:'Sandbox account verified. You can submit a quote.'});
  }
- return res.status(200).json({ready:true,message:'Stripe sandbox card payments and payouts are active. Quote/payment creation remains paused pending direct-charge migration.'});
+ return res.status(200).json({ready:false,merchantActive:true,message:'Stripe sandbox card payments and payouts are active. Quotes and invoices are paused in this preview.'});
  }
  if(action==='check')return res.status(200).json({ready:false,message:'Stripe onboarding is incomplete. Resume onboarding, then check again.'});
  const back=callback(postId);const link=await stripe('/v2/core/account_links',{account:account.id,use_case:{type:'account_onboarding',account_onboarding:{refresh_url:back,return_url:back}}});

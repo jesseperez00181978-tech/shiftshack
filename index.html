@@ -1214,6 +1214,20 @@
     .work-secondary {
       background: #303030;
     }
+    .work-card .work-payment-note {
+      margin: 10px 0 0;
+      font-size: 13px;
+      line-height: 1.4;
+      color: #ababab;
+    }
+    .work-card a.work-secondary {
+      display: block;
+      padding: 12px;
+      margin-top: 8px;
+      border-radius: 10px;
+      text-align: center;
+      color: inherit;
+    }
     .work-empty {
       padding: 16px;
       margin-top: 10px;
@@ -2438,6 +2452,17 @@ async function sendWorkConversationMessage(conversationId, input, button, refres
   }
 }
 
+function assignedPaymentAction(postId, role) {
+  const mode = window.ShiftStackBackend?.paymentMode?.();
+  const worker = role === "worker";
+  if (mode !== "direct" && !(worker && mode === "setup")) {
+    return '<p class="work-payment-note">Payments are off in this preview. You can still message about this job.</p>';
+  }
+  const label = worker ? "Contractor Payment Setup" : "Review Sandbox Quote / Payment";
+  return '<a class="work-secondary" target="_blank" rel="noopener noreferrer" href="/contractor-onboarding.html?postId=' +
+    escapeMarketplace(encodeURIComponent(postId)) + '">' + label + '</a>';
+}
+
 async function renderMyWork() {
   const target = document.getElementById("workMyContent");
   if (!target) return;
@@ -2464,7 +2489,7 @@ async function renderMyWork() {
                 </div>
                 <p>${escapeMarketplace(item.message || "")}</p>
                 ${item.status === "accepted" ? assignedChatButton(backendPostToMarketplace(post), userId) : ""}
-                ${item.status === "accepted" && post.status === "assigned" ? '<button type="button" class="work-secondary" onclick="window.open(\'/contractor-onboarding.html?postId=' + encodeURIComponent(item.post_id) + '\', \'_blank\', \'noopener\')">Contractor Payment Setup</button>' : ''}
+                ${item.status === "accepted" && post.status === "assigned" ? assignedPaymentAction(item.post_id, "worker") : ""}
               </div>
             `;
           }).join("")
@@ -2484,7 +2509,7 @@ async function renderMyWork() {
                 <p>${escapeMarketplace(post.location)} · ${escapeMarketplace(post.category)}</p>
                 ${assignedChatButton(post, userId)}
                 <button type="button" class="work-secondary" onclick="viewReceivedApplications('${escapeMarketplace(row.id)}')">View Applicants</button>
-                ${post.status === "assigned" ? '<button type="button" class="work-secondary" onclick="window.open(\'/contractor-onboarding.html?postId=' + encodeURIComponent(row.id) + '\', \'_blank\', \'noopener\')">Review Sandbox Quote / Payment</button>' : ''}
+                ${post.status === "assigned" ? assignedPaymentAction(row.id, "owner") : ""}
               </div>
             `;
           }).join("")
