@@ -1,3 +1,4 @@
+import {ACCOUNT_INCLUDE, STRIPE_V2_VERSION, accountPath, merchantReady, sandboxMerchant} from '../lib/sandbox-merchant.mjs';
 // Private US sandbox only; no live payments or public account creation.
 const BRANCH='feature/shiftstack-marketplace-stripe-integration-20261215';
 const PLATFORM='acct_1UVdbiIdIRk55qfJ';
@@ -18,7 +19,7 @@ async function workflow(userId,postId,action,data={}){
 async function stripe(path,params,key){
  // Use the sandbox account's configured Stripe API version, as the working invoice endpoint does.
  const v2=path.startsWith('/v2/');
- const headers={Authorization:'Bearer '+process.env.STRIPE_SECRET_KEY};if(v2)headers['Stripe-Version']='2026-11-18.endive';
+ const headers={Authorization:'Bearer '+process.env.STRIPE_SECRET_KEY};if(v2)headers['Stripe-Version']=STRIPE_V2_VERSION;
  if(key)headers['Idempotency-Key']=key;
  if(params)headers['Content-Type']=v2?'application/json':'application/x-www-form-urlencoded';
  const r=await fetch('https://api.stripe.com'+(v2?path:'/v1'+path),{method:params?'POST':'GET',headers,body:params?(v2?JSON.stringify(params):new URLSearchParams(params).toString()):undefined,cache:'no-store'});
@@ -33,10 +34,11 @@ async function stripe(path,params,key){
  }
  return x;
 }
-const ACCOUNT_INCLUDE=['configuration.merchant','identity','defaults','requirements'];
-function accountMatches(a,user,session){return acct(a?.id)&&a.id!==PLATFORM&&a.object==='v2.core.account'&&a.livemode===false&&String(a.identity?.country).toLowerCase()==='us'&&a.dashboard==='full'&&a.defaults?.responsibilities?.losses_collector==='stripe'&&a.defaults?.responsibilities?.fees_collector==='stripe'&&a.applied_configurations?.includes('merchant')&&a.metadata?.shiftstack_v2_worker_id===user&&a.metadata?.shiftstack_v2_onboarding_nonce===session.nonce&&(!session.account||a.id===session.account)}
-function merchantReady(a){const c=a.configuration?.merchant?.capabilities;return c?.card_payments?.status==='active'&&c?.stripe_balance?.payouts?.status==='active'}
-function accountPath(id){return '/v2/core/accounts/'+encodeURIComponent(id)+'?'+ACCOUNT_INCLUDE.map((v,i)=>'include%5B'+i+'%5D='+encodeURIComponent(v)).join('&')}
+function accountMatches(a,user,session){
+ return acct(a?.id) && a.id!==PLATFORM && sandboxMerchant(a) &&
+  a.metadata?.shiftstack_v2_worker_id===user && a.metadata?.shiftstack_v2_onboarding_nonce===session.nonce &&
+  (!session.account || a.id===session.account);
+}
 function cents(v){if(typeof v!=='string'||!/^(?:0|[1-9]\d{0,3})(?:\.\d{1,2})?$/.test(v))return null;const [d,f='']=v.split('.');return Number(d)*100+Number(f.padEnd(2,'0'))}
 function callback(postId){const host=process.env.VERCEL_URL||'';if(!/^shiftshack-[a-z0-9-]+\.vercel\.app$/.test(host))throw new WorkflowError('Invalid preview callback configuration.',503);return 'https://'+host+'/contractor-onboarding.html?postId='+encodeURIComponent(postId)}
 export default async function handler(req,res){

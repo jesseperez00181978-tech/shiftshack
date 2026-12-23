@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PGlite} from '@electric-sql/pglite';
 import {bookingDatabase} from './booking-fixture.mjs';
 
-const {db, owner, worker, other, as, rows} = await bookingDatabase();
+const dataDir=mkdtempSync(join(tmpdir(),'shiftstack-booking-'));
+const {db, owner, worker, other, as, rows} = await bookingDatabase(dataDir);
 try {
   await as(owner);
   const [{id:post}]=await rows(`insert into work_posts(owner_id,poster_type,work_type,title,category,location,pay_type,description)
@@ -40,5 +45,19 @@ try {
     {sender_id:owner,body:'Confirmed'},{sender_id:worker,body:'Contractor reply'}
   ]);
   console.log('PASS two-way messages, unchanged application, repeat apply blocked, unrelated reads and writes blocked');
+  await db.close();
+  const reopened=new PGlite(dataDir);
+  try {
+    await reopened.exec('set role authenticated');
+    for (const actor of [owner,worker,other]) {
+      await reopened.query("select set_config('request.jwt.claim.sub',$1,false)",[actor]);
+      const history=await reopened.query('select body from work_messages where conversation_id=$1 order by body',[chat]);
+      assert.deepEqual(history.rows.map(r=>r.body),actor===other?[]:['Confirmed','Contractor reply']);
+    }
+    console.log('PASS both messages and participant isolation survive a PostgreSQL restart');
+  } finally { await reopened.close(); }
 } catch(e) {console.error(e.message,e.where);process.exitCode=1}
-finally {await db.close()}
+finally {
+  if(!db.closed)await db.close();
+  rmSync(dataDir,{recursive:true,force:true});
+}

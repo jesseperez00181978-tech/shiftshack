@@ -2,8 +2,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 
-export async function bookingDatabase() {
-  const db = new PGlite();
+export async function bookingDatabase(dataDir) {
+  const db = new PGlite(dataDir);
   const owner = crypto.randomUUID(), worker = crypto.randomUUID(), other = crypto.randomUUID();
   const as = id => db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
   const rows = async (sql,params=[]) => (await db.query(sql,params)).rows;

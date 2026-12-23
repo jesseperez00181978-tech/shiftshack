@@ -50,7 +50,8 @@ async function handle(tx, req, url) {
 }
 
 async function client(id, width) {
-  const page = await browser.newPage({viewport:{width,height:820},hasTouch:true});
+  const context = await browser.newContext({viewport:{width,height:820},hasTouch:true});
+  const page = await context.newPage();
   page.setDefaultTimeout(5500);
   page.on('pageerror', e=>errors.push(e.message));
   page.on('dialog', d=>{ errors.push(d.message()); return d.accept('Test message'); });
@@ -144,8 +145,15 @@ try {
   await send(contractor,'Latest after 200');
   assert.equal(await contractor.locator('#workMessageList p').count(),200);
   assert.equal(await contractor.locator('#workMessageList p').last().textContent(),'You: Latest after 200');
+  const secondTab=await contractor.context().newPage();
+  await secondTab.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<title>Second tab</title>'}));
+  await secondTab.goto(origin+'/second-tab');
+  await secondTab.evaluate(key=>localStorage.removeItem(key),sessionKey);
+  await contractor.locator('#workMessageList').waitFor({state:'detached'});
+  assert.equal(await contractor.locator('#workMessageInput').count(),0);
+  assert.doesNotMatch(await contractor.locator('#workMyContent').innerText(),/Ready|Latest after 200/);
   assert.deepEqual(errors,[]);
-  console.log('PASS two participants, touch navigation, sender labels, reloads, only message RPC, unrelated read/send blocked');
+  console.log('PASS two participants, touch navigation, sender labels, reloads, only message RPC, unrelated read/send blocked, cross-tab sign-out');
 } finally {
   await browser.close();
   await db.close();

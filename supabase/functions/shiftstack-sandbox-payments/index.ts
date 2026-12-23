@@ -40,7 +40,7 @@ async function privileged(path, init = {}) {
   return parsed;
 }
 async function runtime() {
-  const rows = await privileged("/rest/v1/shiftstack_payment_runtime?id=eq.1&select=ledger_token_sha256,stripe_webhook_secret,webhook_endpoint_id");
+  const rows = await privileged("/rest/v1/shiftstack_payment_runtime?id=eq.1&select=ledger_token_sha256");
   return Array.isArray(rows) ? rows[0] : null;
 }
 function hex(bytes) { return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join(""); }
@@ -73,8 +73,9 @@ function account(value) { return typeof value === "string" && /^acct_[A-Za-z0-9]
 async function reserve(payload) {
   // Payment issuance is unavailable until Stripe's signing secret is installed.
   // Never create an invoice whose events cannot be authenticated and recorded.
-  if (payload?.chargeModel !== "direct" || !Deno.env.get("SHIFTSTACK_STRIPE_TEST_KEY")?.startsWith("sk_test_")
-      || !/^whsec_[a-zA-Z0-9]+$/.test(Deno.env.get("STRIPE_CONNECT_WEBHOOK_SECRET") || "")) {
+  const signingSecret = Deno.env.get("STRIPE_CONNECT_WEBHOOK_SECRET");
+  if (payload?.chargeModel !== "direct" || !/^(sk|rk)_test_/.test(Deno.env.get("SHIFTSTACK_STRIPE_TEST_KEY") || "")
+      || !/^whsec_[a-zA-Z0-9]+$/.test(signingSecret || "") || signingSecret === Deno.env.get("STRIPE_WEBHOOK_SECRET")) {
     return failure(503, "Configure the Stripe sandbox webhook signing secret first");
   }
   const { postId, ownerId, quoteId, contractorAccountId, customerEmail, laborCents, materialsCents, amountCents, platformFeeCents } = payload || {};
@@ -91,6 +92,14 @@ async function reserve(payload) {
   if (!job || job.owner_id !== ownerId || job.status !== "assigned" || !validUUID(job.assigned_worker_id)) {
     return failure(403, "Only the assigned job owner can issue a sandbox invoice");
   }
+  // These values came from the server's fresh v2 account read, not the quote form.
+  if (payload.workerId !== job.assigned_worker_id || !validUUID(payload.onboardingNonce))
+    return failure(409, "Contractor identity does not match the assigned worker");
+  const bindings = await privileged("/rest/v1/shiftstack_sandbox_connect_sessions?worker_id=eq." +
+    job.assigned_worker_id + "&stripe_account_id=eq." + contractorAccountId +
+    "&nonce=eq." + payload.onboardingNonce + "&select=worker_id&limit=1");
+  if (!Array.isArray(bindings) || bindings.length !== 1 || bindings[0].worker_id !== job.assigned_worker_id)
+    return failure(409, "Contractor onboarding could not be verified");
   const apps = await privileged("/rest/v1/work_applications?post_id=eq." + encodeURIComponent(postId) +
       "&worker_id=eq." + encodeURIComponent(job.assigned_worker_id) + "&status=eq.accepted&select=id&limit=1");
   if (!Array.isArray(apps) || !apps.length) return failure(409, "Accepted application not found");
@@ -126,6 +135,14 @@ async function reserve(payload) {
   return reply({ reserved: true, chargeModel: "direct", quoteId, postId: job.id });
 }
 
+async function adjustmentReview(row) {
+  if (row.status === "review_required") return true;
+  const events = await privileged("/rest/v1/shiftstack_sandbox_payment_adjustment_events?quote_id=eq." +
+    encodeURIComponent(row.quote_id) + "&select=event_id&limit=1");
+  if (!Array.isArray(events)) throw new Error("Adjustment lookup unavailable");
+  return events.length > 0;
+}
+
 async function lookupAssignedJob(payload) {
   const { postId, ownerId } = payload || {};
   if (!validUUID(postId) || !validUUID(ownerId)) return failure(400, "Invalid job identifier");
@@ -140,6 +157,7 @@ async function lookupAssignedJob(payload) {
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return failure(404, "No invoice reservation for this job");
   return reply({
+    reviewRequired: await adjustmentReview(row),
     chargeModel: row.charge_model, quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, stripePaymentIntentId: row.stripe_payment_intent_id,
     stripeCustomerId: row.stripe_customer_id, status: row.status,
@@ -149,9 +167,9 @@ async function lookupAssignedJob(payload) {
 }
 
 async function finalize(payload) {
-  const { quoteId, invoiceId, customerId, paymentIntentId, contractorAccountId,
+  const { chargeModel, quoteId, invoiceId, customerId, paymentIntentId, contractorAccountId,
     platformFeeCents, status, totalCents } = payload || {};
-  if (!safeQuote(quoteId) || !/^in_[A-Za-z0-9]+$/.test(invoiceId || "")
+  if (!["direct","destination"].includes(chargeModel) || !safeQuote(quoteId) || !/^in_[A-Za-z0-9]+$/.test(invoiceId || "")
       || !/^cus_[A-Za-z0-9]+$/.test(customerId || "")
       || !/^pi_[A-Za-z0-9]+$/.test(paymentIntentId || "")
       || !account(contractorAccountId) || !cents(platformFeeCents)
@@ -159,7 +177,7 @@ async function finalize(payload) {
     return failure(400, "Invalid verified invoice or PaymentIntent information");
   }
   const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
-    encodeURIComponent(quoteId) + "&status=eq.creating&select=amount_cents,platform_fee_cents,contractor_account_id");
+    encodeURIComponent(quoteId) + "&status=eq.creating&charge_model=eq." + chargeModel + "&select=amount_cents,platform_fee_cents,contractor_account_id");
   if (!Array.isArray(rows) || rows.length !== 1
       || rows[0].amount_cents !== totalCents
       || rows[0].platform_fee_cents !== platformFeeCents
@@ -167,7 +185,7 @@ async function finalize(payload) {
     return failure(409, "Verified PaymentIntent routing or invoice amount does not match the reserved quote");
   }
   const saved = await privileged("/rest/v1/shiftstack_sandbox_invoices?quote_id=eq." +
-    encodeURIComponent(quoteId) + "&status=eq.creating", {
+    encodeURIComponent(quoteId) + "&status=eq.creating&charge_model=eq." + chargeModel, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({
@@ -193,7 +211,7 @@ async function statusQuote(payload) {
     "&select=quote_id,post_id,stripe_invoice_id,status,amount_cents,platform_fee_cents,last_event_id,updated_at");
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row) return failure(404, "Quote not found");
-  return reply({ quoteId: row.quote_id, postId: row.post_id,
+  return reply({ reviewRequired: await adjustmentReview(row), quoteId: row.quote_id, postId: row.post_id,
     stripeInvoiceId: row.stripe_invoice_id, status: row.status,
     amountCents: row.amount_cents, platformFeeCents: row.platform_fee_cents,
     lastEventId: row.last_event_id, updatedAt: row.updated_at });
@@ -266,11 +284,11 @@ function matchesScope(row, event) {
 
 async function verifySettlement(row, inv) {
   const key = Deno.env.get("SHIFTSTACK_STRIPE_TEST_KEY");
-  if (!key?.startsWith("sk_test_") || !/^pi_[A-Za-z0-9]+$/.test(row.stripe_payment_intent_id)) return false;
+  if (!/^(sk|rk)_test_/.test(key || "") || !/^pi_[A-Za-z0-9]+$/.test(row.stripe_payment_intent_id)) return false;
   const headers = {Authorization: "Bearer " + key};
   if (row.charge_model === "direct") headers["Stripe-Account"] = row.contractor_account_id;
   const response = await fetch("https://api.stripe.com/v1/payment_intents/" +
-    row.stripe_payment_intent_id + "?expand[]=latest_charge", {headers, redirect:"error"});
+    row.stripe_payment_intent_id + "?expand[]=latest_charge", {headers, redirect:"error",cache:"no-store"});
   if (!response.ok) return false;
   const pi = await response.json(), ch = pi.latest_charge;
   return pi.livemode === false && pi.id === row.stripe_payment_intent_id
@@ -289,7 +307,9 @@ async function verifySettlement(row, inv) {
 async function webhook(req, connect) {
   const raw = new Uint8Array(await req.arrayBuffer());
   if (raw.length === 0 || raw.length > MAX_BYTES) return failure(413, "Invalid webhook body size");
-  if (!await verifySignature(raw, req.headers.get("stripe-signature"), Deno.env.get(connect ? "STRIPE_CONNECT_WEBHOOK_SECRET" : "STRIPE_WEBHOOK_SECRET"))) {
+  const secret = Deno.env.get(connect ? "STRIPE_CONNECT_WEBHOOK_SECRET" : "STRIPE_WEBHOOK_SECRET");
+  if ((connect && secret === Deno.env.get("STRIPE_WEBHOOK_SECRET")) ||
+      !await verifySignature(raw, req.headers.get("stripe-signature"), secret)) {
     return failure(400, "Invalid Stripe signature");
   }
   let event;
@@ -320,14 +340,28 @@ async function webhook(req, connect) {
   }
   try {
     const rows = await privileged("/rest/v1/shiftstack_sandbox_invoices?stripe_invoice_id=eq." +
-      inv.id + "&select=charge_model,contractor_account_id,stripe_customer_id,stripe_payment_intent_id,post_id,quote_id,amount_cents,platform_fee_cents");
+      inv.id + "&select=charge_model,contractor_account_id,stripe_customer_id,stripe_payment_intent_id,post_id,quote_id,amount_cents,platform_fee_cents,routing_verified_at,status");
     if (rows?.length !== 1) return failure(503,"Invoice routing pending");
     const row = rows[0];
-    if (!matchesScope(row,event) || row.quote_id !== metadata.shiftstack_quote_id
+    if (!row.routing_verified_at || !matchesScope(row,event) || (connect && inv.transfer_data != null)
+        || row.quote_id !== metadata.shiftstack_quote_id
         || row.post_id !== metadata.shiftstack_post_id || row.stripe_customer_id !== inv.customer)
       return failure(409,"Invoice scope mismatch");
-    if (event.type === "invoice.paid" && !await verifySettlement(row, inv))
-      return failure(503,"Settlement unverified");
+    if (event.type === "invoice.paid") {
+      // A genuine delivery can be retried after a refund. Acknowledge its existing
+      // receipt without asserting the charge is still intact or clearing review.
+      const receipts = await privileged("/rest/v1/shiftstack_stripe_receipts?event_id=eq." +
+        event.id + "&select=quote_id,stripe_invoice_id,event_type&limit=1");
+      if (!Array.isArray(receipts)) return failure(503,"Receipt lookup unavailable");
+      if (receipts.length) {
+        const previous = receipts[0];
+        if (previous.quote_id !== row.quote_id || previous.stripe_invoice_id !== inv.id ||
+            previous.event_type !== event.type) return failure(409,"Receipt mismatch");
+        const status = await adjustmentReview(row) ? "review_required" : row.status;
+        return reply({received:true,duplicate:true,status});
+      }
+      if (!await verifySettlement(row, inv)) return failure(503,"Settlement unverified");
+    }
     const result = await privileged("/rest/v1/rpc/shiftstack_apply_invoice_event", {
       method: "POST", body: JSON.stringify({
         p_event_id: event.id, p_quote_id: metadata.shiftstack_quote_id,
@@ -339,7 +373,9 @@ async function webhook(req, connect) {
         p_paid_out_of_band: inv.paid_out_of_band === true
       })
     });
-    if (typeof result?.duplicate !== "boolean" || !result.status) return failure(503,"Missing receipt");
+    if (typeof result?.duplicate !== "boolean" ||
+        !["creating","open","paid","payment_failed","void","uncollectible","review_required"].includes(result.status))
+      return failure(503,"Missing receipt");
     return reply({ received: true, duplicate: result?.duplicate || false, status: result?.status });
   } catch {
     // Non-2xx prompts Stripe retry. An unregistered invoice must never be acknowledged as paid.
@@ -365,10 +401,10 @@ Deno.serve(async req => {
       const result = await privileged("/rest/v1/rpc/shiftstack_sandbox_workflow", {method:"POST",body:JSON.stringify({p_user:payload.userId,p_post:payload.postId,p_action:payload.action,p_data:payload.data||{}})});
       return result?.error ? failure(409,result.error) : reply(result);
     }
-    if (route === "reserve") return reserve(payload);
-    if (route === "lookup") return lookupAssignedJob(payload);
-    if (route === "finalize") return finalize(payload);
-    return statusQuote(payload);
+    if (route === "reserve") return await reserve(payload);
+    if (route === "lookup") return await lookupAssignedJob(payload);
+    if (route === "finalize") return await finalize(payload);
+    return await statusQuote(payload);
   } catch {
     // No secrets, request payloads, or customer email addresses in logs.
     return failure(503, "Sandbox invoice service unavailable");

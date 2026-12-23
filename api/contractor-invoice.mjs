@@ -1,3 +1,4 @@
+import {STRIPE_V2_VERSION, accountPath, merchantReady, sandboxMerchant} from '../lib/sandbox-merchant.mjs';
 import { validateQuote } from '../lib/contractor-invoice.mjs';
 
 // Signed-in job-owner-only, single-use sandbox invoices for real-world services.
@@ -32,14 +33,16 @@ function sandboxReady() {
 
 async function stripeRequest(path, params, idem, account) {
   const headers = { Authorization: 'Bearer ' + process.env.STRIPE_SECRET_KEY };
+  const v2 = path.startsWith('/v2/');
+  if (v2) headers['Stripe-Version'] = STRIPE_V2_VERSION;
   if (account) headers['Stripe-Account'] = account;
   if (idem) headers['Idempotency-Key'] = idem;
-  const options = { method: params ? 'POST' : 'GET', headers };
+  const options = { method: params ? 'POST' : 'GET', headers, redirect:'error', cache:'no-store' };
   if (params) {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
     options.body = new URLSearchParams(params).toString();
   }
-  const result = await fetch('https://api.stripe.com/v1' + path, options);
+  const result = await fetch('https://api.stripe.com' + (v2 ? path : '/v1'+path), options);
   const data = await result.json().catch(() => ({}));
   if (!result.ok) throw new Error(data?.error?.message || 'Stripe rejected the request');
   return data;
@@ -134,6 +137,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Customer billing email must match your signed-in job-owner account.' });
     }
 
+    if (process.env.SHIFTSTACK_DIRECT_SANDBOX !== 'true') return res.status(503).json({error:'Direct charges disabled'});
     // Verify that the preview key belongs to the exact connected Stripe
     // sandbox, not the similarly named LIVE platform or a different test account.
     // Every step below is read-only until the durable ledger reservation.
@@ -153,19 +157,19 @@ export default async function handler(req, res) {
 
     let contractor;
     try {
-      contractor = await stripeRequest('/accounts/' + encodeURIComponent(quote.contractorAccountId));
+      contractor = await stripeRequest(accountPath(quote.contractorAccountId));
     } catch {
       return res.status(409).json({
         error: 'Could not verify this Connect account under the Shiftstack sandbox platform. No invoice created.'
       });
     }
-    if (contractor.id !== quote.contractorAccountId || contractor.id === platform.id || !contractor.charges_enabled || !contractor.payouts_enabled || contractor.capabilities?.card_payments !== 'active') {
+    if (contractor?.id !== quote.contractorAccountId || contractor.id === platform.id ||
+        !sandboxMerchant(contractor) || !merchantReady(contractor)) {
       return res.status(409).json({ error: 'Choose a sandbox Connect account enabled for card payments and payouts. No invoice created.' });
     }
 
     // Durable reservation BEFORE contacting Stripe with any mutation.
     // Reusing a quote or issuing a second invoice for one job fails closed.
-    if (process.env.SHIFTSTACK_DIRECT_SANDBOX !== 'true') return res.status(503).json({error:'Direct charges disabled'});
     const reservation = await ledgerRequest('reserve', {
       chargeModel: 'direct',
       postId: quote.postId,
@@ -174,6 +178,8 @@ export default async function handler(req, res) {
       customerEmail: quote.customerEmail,
       serviceDescription: quote.serviceDescription,
       contractorAccountId: quote.contractorAccountId,
+      workerId: contractor.metadata?.shiftstack_v2_worker_id,
+      onboardingNonce: contractor.metadata?.shiftstack_v2_onboarding_nonce,
       laborCents: quote.laborCents,
       materialsCents: quote.materialsCents,
       amountCents: quote.amountCents,
@@ -196,7 +202,6 @@ export default async function handler(req, res) {
       auto_advance: 'false',
       pending_invoice_items_behavior: 'exclude',
       application_fee_amount: String(quote.platformFeeCents),
-      'payment_settings[payment_method_types][0]': 'card',
       'metadata[shiftstack_quote_id]': quote.quoteId,
       'metadata[shiftstack_post_id]': quote.postId,
       'metadata[shiftstack_payment_type]': 'physical_contractor_service',
@@ -226,10 +231,13 @@ export default async function handler(req, res) {
       auto_advance: 'false'
     }, prefix + '-finalize');
 
+    if (!invoice.id || !customer.id || finalized.id !== invoice.id || finalized.customer !== customer.id)
+      throw new Error('Final invoice or customer changed');
     const paymentIntentId = await verifyStripeInvoiceRouting(finalized, quote, direct);
 
     // Durable verified routing must be recorded before any URL is released.
     const saved = await ledgerRequest('finalize', {
+      chargeModel: 'direct',
       quoteId: quote.quoteId,
       invoiceId: finalized.id,
       customerId: customer.id,

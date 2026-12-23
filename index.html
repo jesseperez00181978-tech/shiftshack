@@ -2035,8 +2035,10 @@ async function renderMarketplace() {
   let sourcePosts = [...marketplacePosts, ...marketplaceDemoPosts()];
 
   if (liveBackendConfigured && ShiftStackBackend.currentUser()) {
+    const accountId = ShiftStackBackend.currentUser().id;
     try {
       const rows = await ShiftStackBackend.listPosts();
+      if (accountId !== ShiftStackBackend.currentUser()?.id) return;
       liveMarketplacePosts = (rows || []).map(backendPostToMarketplace);
       sourcePosts = liveMarketplacePosts;
     } catch (error) {
@@ -2390,7 +2392,11 @@ async function openWorkConversationId(conversationId) {
   const target = panel.querySelector("#workMessageList");
   const input = panel.querySelector("#workMessageInput");
   const send = panel.querySelector("[data-send-message]");
-  const refresh = () => refreshWorkConversation(conversationId, target);
+  let refreshId = 0;
+  const refresh = () => {
+    const requestId = ++refreshId;
+    return refreshWorkConversation(conversationId, target, () => requestId === refreshId && target.isConnected);
+  };
   send.onclick = event => {
     event.stopPropagation();
     return sendWorkConversationMessage(conversationId, input, send, refresh);
@@ -2401,10 +2407,11 @@ async function openWorkConversationId(conversationId) {
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-async function refreshWorkConversation(conversationId, target) {
+async function refreshWorkConversation(conversationId, target, isCurrent) {
   if (!target.isConnected || !conversationId) return;
   try {
     const items = await ShiftStackBackend.listMessages(conversationId);
+    if (!isCurrent()) return;
     const myId = ShiftStackBackend.currentUser()?.id;
     target.innerHTML = (items || []).length
       ? items.map(m => '<p style="border-bottom:1px solid #333;padding:9px 0;"><strong>' +
@@ -2412,7 +2419,7 @@ async function refreshWorkConversation(conversationId, target) {
           escapeMarketplace(m.body || "") + '</p>').join("")
       : '<p>No messages yet. Send the first message.</p>';
   } catch (error) {
-    target.textContent = "Could not load messages: " + (error.message || "unknown error");
+    if (isCurrent()) target.textContent = "Could not load messages: " + (error.message || "unknown error");
   }
 }
 
@@ -2535,6 +2542,18 @@ async function renderMyWork() {
     ${ownPosts}
   `;
 }
+
+window.addEventListener("shiftstack-account-changed", () => {
+  // A sign-out or account switch can come from another tab. Remove private
+  // content immediately, before waiting for the new identity's network calls.
+  ++myWorkRender;
+  liveMarketplacePosts = [];
+  document.getElementById("workMyContent")?.replaceChildren();
+  document.getElementById("workFeed")?.replaceChildren();
+  updateShiftStackAccountUi();
+  renderMarketplace();
+  renderMyWork();
+});
 
 window.addEventListener("shiftstack-backend-ready", async event => {
   liveBackendConfigured = !!event.detail?.configured;

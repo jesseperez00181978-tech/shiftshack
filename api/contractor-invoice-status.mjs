@@ -77,6 +77,8 @@ async function verifyInvoice(invoice, row, email, stripe) {
   if (!invoice || invoice.livemode !== false || invoice.currency !== 'usd'
       || !['open','paid'].includes(invoice.status)
       || invoice.total !== row.amountCents
+      || (row.stripeCustomerId && row.stripeCustomerId !== invoice.customer)
+      || (invoice.status === 'paid' && (invoice.amount_paid !== row.amountCents || invoice.paid_out_of_band === true))
       || invoice.metadata?.shiftstack_quote_id !== row.quoteId
       || invoice.metadata?.shiftstack_post_id !== row.postId
       || invoice.metadata?.shiftstack_payment_type !== 'physical_contractor_service'
@@ -127,8 +129,10 @@ export default async function handler(req, res) {
     }
     const hash = createHash('sha256').update(owner.email).digest('hex');
     if (row.customerEmailHash !== hash) return res.status(403).json({ error: 'Billing account mismatch' });
-    if (!['creating','open','paid','payment_failed'].includes(row.status) || !['destination','direct'].includes(row.chargeModel))
-      return res.status(409).json({error:'Payment review required. Do not collect again.'});
+    if (row.reviewRequired || !['creating','open','paid','payment_failed'].includes(row.status)
+        || !['destination','direct'].includes(row.chargeModel) || row.postId !== input.postId
+        || !/^acct_[a-zA-Z0-9]{8,}$/.test(row.contractorAccountId || ''))
+      return res.status(409).json({sandbox:true,status:'review_required',error:'Payment review required. Do not collect again.'});
     const stripe = path => readStripe(path, row.chargeModel === 'direct' ? row.contractorAccountId : null);
     const platform = await readStripe('/account');
     if (platform?.id !== 'acct_1UVdbiIdIRk55qfJ') return res.status(503).json({error:'Incorrect Stripe sandbox account; invoice review unavailable.'});
@@ -162,12 +166,13 @@ export default async function handler(req, res) {
         error: 'Existing invoice is no longer open; review required before recovery'
       });
       const saved = await ledger('finalize', {
+        chargeModel: row.chargeModel,
         quoteId: row.quoteId, invoiceId: invoice.id, customerId: invoice.customer,
         paymentIntentId: verified.paymentIntentId,
         contractorAccountId: row.contractorAccountId, platformFeeCents: row.platformFeeCents,
         status: invoice.status, totalCents: invoice.total
       });
-      if (saved.recorded !== true) throw new Error('Missing ledger confirmation');
+      if (saved.recorded !== true || saved.quoteId !== row.quoteId || saved.invoiceId !== invoice.id) throw new Error('Missing ledger confirmation');
     }
     return res.status(200).json({
       sandbox: true, quoteId: row.quoteId, invoiceId: invoice.id,

@@ -11,9 +11,22 @@
     }
   }
 
+  let visibleAccount = readSession()?.user?.id;
+  function checkAccountChange() {
+    const next = readSession()?.user?.id;
+    if (next === visibleAccount) return;
+    visibleAccount = next;
+    window.dispatchEvent(new CustomEvent("shiftstack-account-changed"));
+  }
+  window.addEventListener?.("storage", event => {
+    if (event.key === SESSION_KEY || event.key === null) checkAccountChange();
+  });
+  window.addEventListener?.("pageshow", checkAccountChange);
+
   function writeSession(session) {
     if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else localStorage.removeItem(SESSION_KEY);
+    checkAccountChange();
   }
 
   async function loadConfig() {

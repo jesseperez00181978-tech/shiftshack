@@ -36,14 +36,14 @@ begin
  insert into public.shiftstack_sandbox_invoices(quote_id,post_id,assigned_worker_id,contractor_account_id,customer_email_hash,labor_cents,materials_cents,amount_cents,platform_fee_cents,charge_model)
  values(q,job,worker,acct,repeat('a',64),10000,5000,15000,1000,'direct');
  begin
-   update public.shiftstack_sandbox_invoices set platform_fee_cents=1500;
+   update public.shiftstack_sandbox_invoices set platform_fee_cents=1500 where quote_id=q;
    raise exception 'materials commission accepted';
  exception when check_violation then null; end;
  begin
-   insert into public.shiftstack_sandbox_invoices select * from public.shiftstack_sandbox_invoices;
+   insert into public.shiftstack_sandbox_invoices select * from public.shiftstack_sandbox_invoices where quote_id=q;
    raise exception 'duplicate invoice accepted';
  exception when unique_violation then null; end;
- update public.shiftstack_sandbox_invoices set stripe_invoice_id='in_test',stripe_payment_intent_id='pi_test',routing_verified_at=now(),status='open';
+ update public.shiftstack_sandbox_invoices set stripe_invoice_id='in_test',stripe_payment_intent_id='pi_test',routing_verified_at=now(),status='open' where quote_id=q;
  for i in 1..2 loop
    result:=public.shiftstack_apply_invoice_event('evt_test',q,'in_test','invoice.paid','paid',15000,15000,1000,1797000000,null,'usd',false);
    assert result->>'status'='paid' and (result->>'duplicate')::boolean=(i=2);
@@ -52,13 +52,18 @@ begin
  values('evt_refund',q,'pi_test','charge.refunded','ch_test',15000,'refunded',1797000001);
  result:=public.shiftstack_apply_invoice_event('evt_late',q,'in_test','invoice.paid','paid',15000,15000,1000,1797000000,null,'usd',false);
  assert result->>'status'='review_required';
- update public.shiftstack_sandbox_invoices set status='paid';
+ update public.shiftstack_sandbox_invoices set status='paid' where quote_id=q;
  for i in 1..2 loop
  insert into public.shiftstack_sandbox_payment_adjustment_events(event_id,quote_id,payment_intent_id,event_type,object_id,amount_cents,object_status,event_created)
  values('evt_dispute',q,'pi_test','charge.dispute.created','dp_test',5000,'needs_response',1797000002) on conflict(event_id) do nothing;
  end loop;
- assert (select status='review_required' from public.shiftstack_sandbox_invoices);
- assert (select count(*)=2 from public.shiftstack_sandbox_payment_adjustment_events);
+ begin
+   insert into public.shiftstack_sandbox_payment_adjustment_events(event_id,quote_id,payment_intent_id,event_type,object_id,amount_cents,object_status,event_created)
+   values('evt_wrong',q,'pi_legacy','charge.refunded','ch_other',9500,'refunded',1797000004);
+   raise exception 'unrelated adjustment accepted';
+ exception when others then if sqlerrm <> 'Adjustment routing mismatch' then raise; end if; end;
+ assert (select status='review_required' from public.shiftstack_sandbox_invoices where quote_id=q);
+ assert (select count(*)=2 from public.shiftstack_sandbox_payment_adjustment_events where quote_id=q);
 end $test$;
 select 'booking, approval, invoice replay, refund, late event and dispute passed' as outcome;
 rollback;
