@@ -1,12 +1,12 @@
-name: Build ShiftStack v7 packaging AAB (unsigned)
+name: Build ShiftStack v9 private booking test AAB (unsigned)
 
 on:
   pull_request:
-    branches: ['release/shiftstack-android-v5-staging']
+    branches: ['release/shiftstack-android-v7-packaging-check']
     paths: ['android/**', '.github/workflows/build-shiftstack-v5-staging.yml']
   push:
     branches:
-      - release/shiftstack-android-v7-packaging-check
+      - release/shiftstack-android-v8-private-booking-test
     paths:
       - 'android/**'
       - '.github/workflows/build-shiftstack-v5-staging.yml'
@@ -45,18 +45,29 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
-          grep -Fq 'versionCode 7' app/build.gradle
-          grep -Fq 'versionName "1.0.7"' app/build.gradle
+          grep -Fq 'versionCode 9' app/build.gradle
+          grep -Fq 'versionName "1.0.9"' app/build.gradle
           grep -Fq 'targetSdkVersion 36' app/build.gradle
           python3 - <<'PY'
           import json
           m=json.load(open('twa-manifest.json'))
           assert m['packageId']=='com.jesseperez.shiftstack'
-          assert m['appVersionCode']==7
-          assert m['appVersionName']=='1.0.7'
-          assert m['host']=='shiftshack.vercel.app'
+          assert m['appVersionCode']==9
+          assert m['appVersionName']=='1.0.9'
+          assert m['host']=='shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app'
+          from pathlib import Path
+          host=m['host']
+          origin='https://'+host
+          assert m['startUrl']=='/' and m['fullScopeUrl']==origin+'/'
+          assert m['iconUrl']==origin+'/512.png'
+          assert m['webManifestUrl']==origin+'/manifest.json'
+          gradle=Path('app/build.gradle').read_text()
+          assert ("hostName: '"+host+"'") in gradle
+          assert ("'"+m['fullScopeUrl']+"'") in gradle
+          assert ("'"+m['webManifestUrl']+"'") in gradle
+          assert origin in Path('app/src/main/res/values/strings.xml').read_text()
           assert m['features']['playBilling']['enabled'] is True
-          print('v7 wrapper identity matches the existing Play app')
+          print('v9 preview origin, Play identity and version verified')
           PY
 
       - name: Build release AAB WITHOUT signing or publishing
@@ -68,7 +79,7 @@ jobs:
       - name: Archive unsigned packaging check only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: shiftstack-v7-UNSIGNED-packaging-only
+          name: shiftstack-v9-UNSIGNED-private-booking-test
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 5
