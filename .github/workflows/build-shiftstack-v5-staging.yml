@@ -1,12 +1,9 @@
-name: Build ShiftStack v9 private booking test AAB (unsigned)
+name: Build ShiftStack v10 Marketplace internal AAB (unsigned)
 
 on:
-  pull_request:
-    branches: ['release/shiftstack-android-v7-packaging-check']
-    paths: ['android/**', '.github/workflows/build-shiftstack-v5-staging.yml']
   push:
     branches:
-      - release/shiftstack-android-v8-private-booking-test
+      - release/shiftstack-android-v10-marketplace-internal
     paths:
       - 'android/**'
       - '.github/workflows/build-shiftstack-v5-staging.yml'
@@ -45,29 +42,33 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'applicationId "com.jesseperez.shiftstack"' app/build.gradle
-          grep -Fq 'versionCode 9' app/build.gradle
-          grep -Fq 'versionName "1.0.9"' app/build.gradle
+          grep -Fq 'versionCode 10' app/build.gradle
+          grep -Fq 'versionName "1.0.10"' app/build.gradle
           grep -Fq 'targetSdkVersion 36' app/build.gradle
           python3 - <<'PY'
           import json
           m=json.load(open('twa-manifest.json'))
           assert m['packageId']=='com.jesseperez.shiftstack'
-          assert m['appVersionCode']==9
-          assert m['appVersionName']=='1.0.9'
+          assert m['appVersionCode']==10
+          assert m['appVersionName']=='1.0.10'
           assert m['host']=='shiftshack-1n6qtbxgy-jesseperez00181978-1847s-projects.vercel.app'
           from pathlib import Path
           host=m['host']
           origin='https://'+host
-          assert m['startUrl']=='/' and m['fullScopeUrl']==origin+'/'
+          assert m['startUrl']=='/?screen=work' and m['fullScopeUrl']==origin+'/'
           assert m['iconUrl']==origin+'/512.png'
           assert m['webManifestUrl']==origin+'/manifest.json'
           gradle=Path('app/build.gradle').read_text()
           assert ("hostName: '"+host+"'") in gradle
           assert ("'"+m['fullScopeUrl']+"'") in gradle
           assert ("'"+m['webManifestUrl']+"'") in gradle
+          assert m['name']==m['launcherName']=='ShiftStack Test'
+          assert "launchUrl: '/?screen=work'" in gradle
+          assert "launcherName: 'ShiftStack Test'" in gradle
           assert origin in Path('app/src/main/res/values/strings.xml').read_text()
+          assert json.loads(Path('app/src/main/res/raw/web_app_manifest.json').read_text())['start_url']==m['startUrl']
           assert m['features']['playBilling']['enabled'] is True
-          print('v9 preview origin, Play identity and version verified')
+          print('v10 preview origin, Play identity and version verified')
           PY
 
       - name: Build release AAB WITHOUT signing or publishing
@@ -79,7 +80,7 @@ jobs:
       - name: Archive unsigned packaging check only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: shiftstack-v9-UNSIGNED-private-booking-test
+          name: shiftstack-v10-UNSIGNED-marketplace-internal
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 5
